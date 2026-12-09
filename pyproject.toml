@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,8 @@ name = "tuiflow"
 version = "0.1.0"
 description = "個人 YAML 驅動的 TUI 自動化框架（Textual）"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
   "textual>=1.0",
   "pyyaml>=6.0",

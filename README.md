@@ -172,3 +172,7 @@ tests/             引擎、佇列壓力、重啟復原、設定、TUI 操作測
 ## v1 不做
 
 WAITING 輪詢（狀態已保留）、多 Worker、瀏覽器池。見設計文件 v2 路線圖。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。
