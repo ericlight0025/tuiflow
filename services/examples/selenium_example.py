@@ -7,6 +7,8 @@ services.company.yaml:
     url: https://report.example.local/daily
     download_dir: "D:/reports"
 """
+from urllib.parse import quote
+
 from tuiflow.errors import AuthExpired
 from tuiflow.services import Success
 from tuiflow.services.selenium_base import SeleniumService
@@ -44,7 +46,7 @@ class OAApprove(SeleniumService):
         from selenium.webdriver.support.ui import WebDriverWait
 
         tid = task.params["ticket_id"]
-        driver.get(ctx.config["url"].format(ticket_id=tid))
+        driver.get(ctx.config["url"].format(ticket_id=quote(str(tid), safe="")))
         if "login" in driver.current_url.lower():
             raise AuthExpired("被導到登入頁")
         wait = WebDriverWait(driver, ctx.config.get("timeout_sec", 30))
@@ -71,7 +73,7 @@ class OADownload(SeleniumService):
         tid = task.params["ticket_id"]
         folder = Path(ctx.settings["download_dir"])
         before = set(folder.glob("*"))
-        driver.get(ctx.config["url"].format(ticket_id=tid))
+        driver.get(ctx.config["url"].format(ticket_id=quote(str(tid), safe="")))
         driver.find_element(By.CSS_SELECTOR, "a.attachment").click()
         for _ in range(60):  # 最多等 30 秒
             new = [p for p in set(folder.glob("*")) - before if not p.name.endswith(".crdownload")]

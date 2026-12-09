@@ -13,6 +13,16 @@ HEADERS = ["類型", "建立時間", "開始", "結束", "耗時(秒)", "名稱"
            "訊息", "失敗原因", "參數", "結果", "批次 id", "步驟"]
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_cell(v):
+    """csv 防 Excel 公式注入：OA 回來的標題等文字若以 = + - @ 開頭，前面加 ' 當純文字。"""
+    if isinstance(v, str) and v.startswith(_FORMULA_START):
+        return "'" + v
+    return v
+
+
 def _fmt(d: datetime | None) -> str:
     return d.strftime("%Y-%m-%d %H:%M:%S") if d else ""
 
@@ -64,6 +74,9 @@ def export_history(objs: list[Task | Batch], steps: Callable[[str], list[Task]],
             red = PatternFill("solid", fgColor="FFD9D9")
             for r in rows:
                 ws.append(r)
+                for c in ws[ws.max_row]:
+                    if isinstance(c.value, str):
+                        c.data_type = "s"  # xlsx：文字一律存成字串，不會被當公式
                 if r[7] == "FAILED":
                     for c in ws[ws.max_row]:
                         c.fill = red
@@ -78,5 +91,5 @@ def export_history(objs: list[Task | Batch], steps: Callable[[str], list[Task]],
     with path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(HEADERS)
-        w.writerows(rows)
+        w.writerows([safe_cell(c) for c in r] for r in rows)  # csv：開頭加 ' 防公式
     return path

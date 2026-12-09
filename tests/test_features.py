@@ -197,6 +197,23 @@ def test_export(engine, config, tmp_path, fmt):
     assert kinds.count("批次") == 1 and kinds.count("批次步驟") == 2 and kinds.count("任務") == 1
 
 
+@pytest.mark.parametrize("fmt", ["xlsx", "csv"])
+def test_export_blocks_formula_injection(engine, config, tmp_path, fmt):
+    """OA 回來的文字若是公式（=HYPERLINK...），匯出後 Excel 不能當公式執行。"""
+    evil = '=HYPERLINK("http://evil","x")'
+    t = engine.submit(config.find_item("1.1"), {"order_no": "AB12345678"}, label=evil)
+    wait_until(lambda: done(engine, t))
+    path = export_history(engine.history(), engine.batch_steps, tmp_path, fmt)
+    if fmt == "csv":
+        names = [r[5] for r in csv.reader(path.open(encoding="utf-8-sig"))]
+        assert "'" + evil in names
+    else:
+        from openpyxl import load_workbook
+        cells = [r[5] for r in load_workbook(path).active.iter_rows(min_row=2)]
+        c = next(c for c in cells if c.value == evil)
+        assert c.data_type == "s"
+
+
 # ---------- 設定 ----------
 
 def test_settings_validation_paths():

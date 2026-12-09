@@ -94,7 +94,7 @@ class ScheduleScreen(Screen):
         for j in sch.jobs:
             item = cfg.find_item(j["run"])
             on = Text("●", "bold green") if j["enabled"] else Text("○", "dim")
-            t.add_row(on, j["name"], f"{j['run']} {item.label if item else '?'}", rule_text(j),
+            t.add_row(on, Text(j["name"]), Text(f"{j['run']} {item.label if item else '?'}"), Text(rule_text(j)),
                       when(last.get(j["name"])), when(nxt.get(j["name"])) if opts["enabled"] else "（總開關關閉）",
                       key=j["name"])
         if t.row_count:
