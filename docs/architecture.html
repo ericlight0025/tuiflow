@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>tuiflow 架構圖</title>
+<meta name="claude:search" content="tuiflow 的系統架構圖：設定檔、Textual 畫面層、Engine、背景 Worker 佇列、EventBus、服務與儲存之間怎麼連接。另有任務狀態流程、自動過流程的步驟與各目錄職責表。像一份工程規格書的架構頁。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&family=Noto+Sans+TC:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 工程規格書，冷靜、精確
+   IDEA: 一張 datasheet 的架構頁，分層由上而下
+   PICTURE: 五層架構圖佔第一屏，箭頭都標動作
+   COLOUR and TYPE: cobalt 標題條、白底黑字、淡藍分區；Space Grotesk + Inter + Noto Sans TC
+   LAYOUT: 窄標題條，圖，然後狀態流程、過流程步驟、目錄表 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0f1a,#e6e9f2);--mut:light-dark(#4a5368,#9aa3b8);--zone:light-dark(#eef2ff,#121933);--box:light-dark(#ffffff,#0e1428);--co:light-dark(#1240e0,#6f8cff);--line:light-dark(#c9d2ee,#26304f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,"Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk","Noto Sans TC",sans-serif;font-weight:600;line-height:1.1;text-wrap:balance;margin:0}
+.strip{background:#1240e0;color:#fff;padding:18px max(5vw,16px)}
+.strip h1{font-size:clamp(26px,4vw,40px)}
+.strip p{margin:6px 0 0;opacity:.9;max-width:70ch}
+.band{padding:clamp(24px,3.5vw,48px) max(5vw,16px);max-width:1340px;margin:0 auto}
+nav.scroll{display:flex;gap:18px;white-space:nowrap;font-size:14px;padding-top:12px}
+nav a{color:#fff;opacity:.85}
+h2{font-size:26px;margin-bottom:10px}
+.lead{color:var(--mut);max-width:72ch;margin:0 0 18px}
+figure{margin:0;background:var(--zone);border:1px solid var(--line);padding:clamp(8px,2vw,20px)}
+figure svg{display:block;width:100%;height:auto;color:var(--ink);font-family:Inter,"Noto Sans TC",sans-serif}
+figcaption{font-size:14px;color:var(--mut);margin-top:10px}
+svg .b{fill:var(--box);stroke:currentColor;stroke-width:1.2}
+svg .z{fill:var(--co);fill-opacity:.06;stroke:var(--co);stroke-opacity:.35}
+svg .hot{fill:var(--co);fill-opacity:.14;stroke:var(--co);stroke-width:1.6}
+svg .dash{fill:none;stroke:currentColor;stroke-dasharray:5 4;opacity:.7}
+svg .ln{stroke:currentColor;stroke-width:1.3;fill:none}
+svg .lc{stroke:var(--co);stroke-width:1.6;fill:none}
+svg .t{font-size:13px;fill:currentColor}
+svg .s{font-size:11.5px;fill:var(--mut)}
+svg .h{font-size:14px;font-weight:600;fill:currentColor}
+svg .zl{font-size:12px;font-weight:600;fill:var(--co)}
+svg .al{font-size:11.5px;fill:var(--co)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
+ol.steps{margin:0;padding-left:1.4em}
+ol.steps li{margin-bottom:8px}
+ol.steps b{color:var(--co)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Space Grotesk","Noto Sans TC",sans-serif;font-size:14px}
+code{font:13.5px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.note{font-size:14px;color:var(--mut)}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+<header class="strip">
+<h1>tuiflow 架構</h1>
+<p>畫面只跟 Engine 說話，任務排進一條佇列，由一個背景執行緒依序跑服務，狀態再透過 EventBus 回到畫面。</p>
+<nav class="scroll"><a href="#overview">總覽</a><a href="#lifecycle">任務狀態</a><a href="#approve">自動過流程</a><a href="#modules">目錄職責</a></nav>
+</header>
+
+<section class="band" id="overview">
+<h2>五層，一個入口，一個 Worker</h2>
+<p class="lead">藍色是主要路徑：按鍵 → Engine → 佇列 → Worker → 服務。工單清單用 <code>fetch</code> 直接呼叫服務，不進佇列也不寫歷史。</p>
+<figure>
+<svg viewBox="0 0 1200 800" role="img" aria-label="tuiflow 架構：設定檔經 config_loader 載入；Textual 畫面透過 MenuController 呼叫 Engine；Engine 把任務放進佇列，單一 Worker 執行緒執行服務並寫入 SQLite，再經 EventBus 通知畫面與通知器；排程器定時送任務給 Engine。">
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="ac" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1240e0"/></marker>
+</defs>
+
+<!-- 層 1 設定檔 -->
+<rect class="z" x="20" y="16" width="1160" height="120" rx="6"/>
+<text class="zl" x="34" y="36">設定檔 config/</text>
+<g>
+<rect class="b" x="40" y="52" width="122" height="62" rx="4"/><text class="t" x="101" y="78" text-anchor="middle">menu.yaml</text><text class="s" x="101" y="98" text-anchor="middle">選單、工單清單</text>
+<rect class="b" x="176" y="52" width="122" height="62" rx="4"/><text class="t" x="237" y="78" text-anchor="middle">services.yaml</text><text class="s" x="237" y="98" text-anchor="middle">服務 → 類別</text>
+<rect class="b" x="312" y="52" width="122" height="62" rx="4"/><text class="t" x="373" y="78" text-anchor="middle">keys.yaml</text><text class="s" x="373" y="98" text-anchor="middle">全域鍵、直達鍵</text>
+<rect class="b" x="448" y="52" width="122" height="62" rx="4"/><text class="t" x="509" y="78" text-anchor="middle">settings.yaml</text><text class="s" x="509" y="98" text-anchor="middle">所有參數</text>
+<rect class="b" x="690" y="52" width="200" height="62" rx="4"/><text class="h" x="790" y="78" text-anchor="middle">config_loader</text><text class="s" x="790" y="98" text-anchor="middle">驗證，錯誤指出位置</text>
+<rect class="b" x="960" y="52" width="200" height="62" rx="4"/><text class="h" x="1060" y="78" text-anchor="middle">AppConfig</text><text class="s" x="1060" y="98" text-anchor="middle">記憶體中的設定</text>
+</g>
+<path class="ln" d="M570 83H688" marker-end="url(#a)"/><text class="s" x="629" y="74" text-anchor="middle">載入／熱重載</text>
+<path class="ln" d="M890 83H958" marker-end="url(#a)"/>
+
+<!-- 層 2 畫面 -->
+<rect class="z" x="20" y="156" width="1160" height="166" rx="6"/>
+<text class="zl" x="34" y="176">畫面層 Textual（主執行緒）</text>
+<text class="s" x="230" y="176">TuiflowApp：綁定按鍵、主題、熱重載</text>
+<g>
+<rect class="hot" x="40" y="190" width="176" height="56" rx="4"/><text class="t" x="128" y="213" text-anchor="middle">主選單＋工單清單</text><text class="s" x="128" y="232" text-anchor="middle">MenuScreen · TicketPanel</text>
+<rect class="b" x="230" y="190" width="176" height="56" rx="4"/><text class="t" x="318" y="213" text-anchor="middle">表單／確認框</text><text class="s" x="318" y="232" text-anchor="middle">參數、試跑選項</text>
+<rect class="b" x="420" y="190" width="176" height="56" rx="4"/><text class="t" x="508" y="213" text-anchor="middle">執行歷史</text><text class="s" x="508" y="232" text-anchor="middle">詳情、重跑、匯出</text>
+<rect class="b" x="610" y="190" width="176" height="56" rx="4"/><text class="t" x="698" y="213" text-anchor="middle">設定頁</text><text class="s" x="698" y="232" text-anchor="middle">參數、快速鍵、主題</text>
+<rect class="b" x="800" y="190" width="176" height="56" rx="4"/><text class="t" x="888" y="213" text-anchor="middle">排程畫面</text><text class="s" x="888" y="232" text-anchor="middle">啟停、立即執行</text>
+<rect class="b" x="990" y="190" width="170" height="56" rx="4"/><text class="t" x="1075" y="213" text-anchor="middle">佇列面板／狀態列</text><text class="s" x="1075" y="232" text-anchor="middle">即時進度</text>
+<rect class="hot" x="40" y="262" width="556" height="40" rx="4"/><text class="t" x="318" y="287" text-anchor="middle">MenuController：進子選單 → 表單 → 確認 → 送出</text>
+</g>
+<path class="ln" d="M1060 114V188" marker-end="url(#a)"/><text class="s" x="1052" y="146" text-anchor="end">選單、按鍵</text>
+<path class="dash" d="M698 188V140H509V116" marker-end="url(#a)"/><text class="s" x="604" y="134" text-anchor="middle">寫回（保留註解）</text>
+<path class="lc" d="M128 246V260" marker-end="url(#ac)"/>
+<path class="lc" d="M318 246V260" marker-end="url(#ac)"/>
+
+<!-- 層 3 引擎 -->
+<rect class="z" x="20" y="342" width="1160" height="112" rx="6"/>
+<text class="zl" x="34" y="362">引擎（畫面的唯一入口）</text>
+<rect class="b" x="40" y="376" width="210" height="60" rx="4"/><text class="h" x="145" y="401" text-anchor="middle">Scheduler</text><text class="s" x="145" y="420" text-anchor="middle">每分鐘 tick，錯過的略過</text>
+<rect class="hot" x="320" y="376" width="560" height="60" rx="4"/><text class="h" x="600" y="401" text-anchor="middle">Engine</text><text class="s" x="600" y="420" text-anchor="middle">submit · submit_group · fetch · cancel · history · apply_config</text>
+<rect class="b" x="940" y="376" width="180" height="60" rx="4"/><text class="h" x="1030" y="401" text-anchor="middle">Notifier</text><text class="s" x="1030" y="420" text-anchor="middle">經 fetch 呼叫 notify</text>
+<path class="lc" d="M318 302V374" marker-end="url(#ac)"/><text class="al" x="326" y="366">submit</text>
+<path class="ln" d="M250 406H318" marker-end="url(#a)"/><text class="s" x="284" y="398" text-anchor="middle">定時送</text>
+<path class="dash" d="M128 302V330H560V374" marker-end="url(#a)"/><text class="s" x="572" y="326">fetch 工單清單</text>
+
+<!-- 層 4 背景執行 -->
+<rect class="z" x="20" y="474" width="1160" height="132" rx="6"/>
+<text class="zl" x="34" y="494">背景執行（單一 Worker 執行緒）</text>
+<rect class="hot" x="320" y="512" width="170" height="70" rx="4"/><text class="h" x="405" y="541" text-anchor="middle">佇列</text><text class="s" x="405" y="561" text-anchor="middle">queue.Queue，20+ 筆</text>
+<rect class="hot" x="560" y="512" width="250" height="70" rx="4"/><text class="h" x="685" y="541" text-anchor="middle">Worker ＋ BatchRunner</text><text class="s" x="685" y="561" text-anchor="middle">逐一執行、重試退避、批次停損</text>
+<rect class="b" x="880" y="512" width="240" height="70" rx="4"/><text class="h" x="1000" y="541" text-anchor="middle">EventBus</text><text class="s" x="1000" y="561" text-anchor="middle">task · batch · group 事件</text>
+<path class="lc" d="M405 436V510" marker-end="url(#ac)"/><text class="al" x="413" y="478">排入</text>
+<path class="lc" d="M490 547H558" marker-end="url(#ac)"/><text class="al" x="524" y="539" text-anchor="middle">取一筆</text>
+<path class="ln" d="M810 547H878" marker-end="url(#a)"/><text class="s" x="844" y="539" text-anchor="middle">發布</text>
+<path class="ln" d="M1030 510V438" marker-end="url(#a)"/><text class="s" x="1038" y="478">完成／失敗</text>
+<path class="ln" d="M1150 512V248" marker-end="url(#a)"/><text class="s" x="1166" y="470" transform="rotate(-90 1166 470)">post_message 更新畫面</text>
+
+<!-- 層 5 服務與儲存 -->
+<rect class="z" x="20" y="626" width="1160" height="160" rx="6"/>
+<text class="zl" x="34" y="646">服務</text>
+<text class="zl" x="860" y="646">儲存 data/</text>
+<rect class="hot" x="40" y="660" width="330" height="72" rx="4"/><text class="h" x="205" y="686" text-anchor="middle">services/mock（目前使用）</text><text class="s" x="205" y="706" text-anchor="middle">oa_tickets · oa_approve · oa_download</text><text class="s" x="205" y="722" text-anchor="middle">echo · slow · flaky · noop · notify · fail</text>
+<rect x="390" y="660" width="270" height="72" rx="4" class="dash"/><text class="h" x="525" y="686" text-anchor="middle">services/examples</text><text class="s" x="525" y="706" text-anchor="middle">HTTP、Selenium 範本</text><text class="s" x="525" y="722" text-anchor="middle">保留，尚未接上</text>
+<text class="s" x="40" y="760">Service.run(params, ctx) → Success · Waiting · Failure(retryable)</text>
+<text class="s" x="40" y="776">ctx：auth、log、cancel、prev、settings、dry_run、attempt</text>
+<rect class="b" x="700" y="660" width="140" height="72" rx="4"/><text class="t" x="770" y="686" text-anchor="middle">SQLite（WAL）</text><text class="s" x="770" y="706" text-anchor="middle">任務、批次歷史</text>
+<rect class="b" x="854" y="660" width="140" height="72" rx="4"/><text class="t" x="924" y="686" text-anchor="middle">state.json</text><text class="s" x="924" y="706" text-anchor="middle">篩選、清單快取</text><text class="s" x="924" y="722" text-anchor="middle">排程時間</text>
+<rect class="b" x="1008" y="660" width="152" height="72" rx="4"/><text class="t" x="1084" y="686" text-anchor="middle">logs · 匯出</text><text class="s" x="1084" y="706" text-anchor="middle">xlsx／csv、通知紀錄</text>
+<path class="lc" d="M640 582V620H205V658" marker-end="url(#ac)"/><text class="al" x="420" y="614" text-anchor="middle">run(params, ctx)</text>
+<path class="ln" d="M740 582V658" marker-end="url(#a)"/><text class="s" x="748" y="614">寫入狀態</text>
+</svg>
+<figcaption>實線藍色是送出任務的主路徑；虛線是旁路：工單清單直接 fetch、設定頁寫回 YAML、範本服務尚未接上。</figcaption>
+</figure>
+</section>
+
+<section class="band grid">
+<div id="lifecycle">
+<h2>任務狀態</h2>
+<p class="lead">每筆任務只走一條路。可重試的失敗會回到執行中，等待時間每次加倍。</p>
+<figure>
+<svg viewBox="0 0 560 300" role="img" aria-label="任務狀態：PENDING 到 RUNNING，再到 DONE、FAILED 或 CANCELLED；可重試的失敗回到 RUNNING；WAITING 保留到 v2。">
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect class="b" x="20" y="120" width="110" height="44" rx="22"/><text class="t" x="75" y="147" text-anchor="middle">PENDING</text>
+<rect class="hot" x="220" y="120" width="120" height="44" rx="22"/><text class="t" x="280" y="147" text-anchor="middle">RUNNING</text>
+<rect class="b" x="430" y="40" width="110" height="44" rx="22"/><text class="t" x="485" y="67" text-anchor="middle">DONE</text>
+<rect class="b" x="430" y="120" width="110" height="44" rx="22"/><text class="t" x="485" y="147" text-anchor="middle">FAILED</text>
+<rect class="b" x="430" y="200" width="110" height="44" rx="22"/><text class="t" x="485" y="227" text-anchor="middle">CANCELLED</text>
+<rect class="dash" x="220" y="236" width="120" height="44" rx="22"/><text class="s" x="280" y="263" text-anchor="middle">WAITING（v2）</text>
+<path class="ln" d="M130 142H218" marker-end="url(#m)"/><text class="s" x="174" y="134" text-anchor="middle">Worker 取出</text>
+<path class="ln" d="M340 132L428 70" marker-end="url(#m)"/><text class="s" x="372" y="88" text-anchor="middle">Success</text>
+<path class="ln" d="M340 142H428" marker-end="url(#m)"/><text class="s" x="384" y="134" text-anchor="middle">Failure</text>
+<path class="ln" d="M340 154L428 214" marker-end="url(#m)"/><text class="s" x="372" y="200" text-anchor="middle">按 c</text>
+<path class="ln" d="M75 164V222H428" marker-end="url(#m)"/><text class="s" x="140" y="216">排隊中取消、批次停損</text>
+<path class="lc" d="M250 120C250 70 310 70 310 118" marker-end="url(#m)"/><text class="al" x="280" y="62" text-anchor="middle">可重試 → 重跑</text>
+<path class="dash" d="M280 164V234"/>
+</svg>
+<figcaption>批次某一步失敗就停，後面的步驟標為 CANCELLED。重開程式時，上次跑到一半的任務會被標記並提示。</figcaption>
+</figure>
+</div>
+<div id="approve">
+<h2>自動過流程：狀態被改過怎麼辦</h2>
+<p class="lead">工單清單有本機快取，所以送出前會再確認兩次。</p>
+<ol class="steps">
+<li><b>開啟時</b>先顯示快取（變暗並標「快取」），同時向 OA 重抓清單。</li>
+<li><b>選工單</b>：空白鍵或 <code>*</code> 多選，<code>/</code> 篩選。</li>
+<li><b>按 a</b>：不管快取，先重抓一次清單並比對，狀態變了或單已消失的會列在確認框裡。</li>
+<li><b>確認</b>：可選「先試跑」，服務收到 <code>dry_run</code> 就不真的送出。</li>
+<li><b>Engine.submit_group</b> 每張工單一筆任務，共用一個群組編號。</li>
+<li><b>服務執行時</b>再查一次目前狀態，不對就回 Failure，不會誤送。</li>
+<li><b>group.done</b> 事件：清單快取作廢並重抓，Notifier 發通知。</li>
+</ol>
+<p class="note">三隻 OA 服務目前都是 mock（<code>services/mock/oa.py</code>）；真的版本範本在 <code>services/examples</code>。</p>
+</div>
+</section>
+
+<section class="band" id="modules">
+<h2>目錄職責</h2>
+<table class="stack">
+<thead><tr><th>位置</th><th>負責</th><th>不負責</th></tr></thead>
+<tbody>
+<tr><td><code>tuiflow/app.py</code></td><td>Textual App：綁定 keys.yaml、主題、熱重載、設定頁存檔與失敗還原</td><td>執行服務</td></tr>
+<tr><td><code>tuiflow/views/</code></td><td>各畫面：選單、工單清單、表單、確認、歷史、設定、排程、錄鍵、狀態列</td><td>直接碰佇列或資料庫</td></tr>
+<tr><td><code>tuiflow/controller/</code></td><td>依選單項目類型決定：子選單、表單、確認、送出或開畫面</td><td>畫面排版</td></tr>
+<tr><td><code>tuiflow/tasks/engine.py</code></td><td>畫面唯一入口：送出、群組、fetch、取消、歷史、套用新設定</td><td>UI</td></tr>
+<tr><td><code>tuiflow/tasks/worker.py</code>、<code>batch_runner.py</code></td><td>單一背景執行緒依序跑；重試、退避、批次停損、<code>{prev.x}</code> 帶值</td><td>同時跑多筆</td></tr>
+<tr><td><code>tuiflow/tasks/scheduler.py</code>、<code>notifier.py</code></td><td>定時送任務；收事件後發通知</td><td>自己執行服務</td></tr>
+<tr><td><code>tuiflow/services/</code></td><td>Service 介面、ServiceContext、HTTP／Selenium 基底、認證</td><td>公司邏輯</td></tr>
+<tr><td><code>services/mock/</code></td><td>目前所有服務的 mock 實作，支援試跑</td><td>連線到真系統</td></tr>
+<tr><td><code>services/examples/</code></td><td>真服務的範本（HTTP、Selenium），未接上</td><td>被載入</td></tr>
+<tr><td><code>tuiflow/storage/</code></td><td>讀與驗證 YAML、寫回 YAML、SQLite 歷史、state.json、匯出</td><td>商業判斷</td></tr>
+<tr><td><code>tuiflow/launcher.py</code></td><td>Windows Terminal 專用視窗：置中 1/3、字體大小</td><td>其他終端機</td></tr>
+</tbody></table>
+</section>
+</body></html>

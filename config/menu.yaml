@@ -1,0 +1,139 @@
+title: 我的工作台
+
+# 主畫面工單清單：啟動時呼叫一次 service 取清單（不進佇列、不寫歷史）
+home_panel:
+  title: 我的 OA 工單
+  service: oa_tickets
+  params: { status: all }
+  items_key: items              # Success.data 裡放清單的欄位
+  # 自動更新秒數在 settings.yaml 的 ticket_panel.refresh_sec
+  columns:
+    - { key: id, label: 單號, width: 12 }
+    - { key: title, label: 主旨, width: 16 }
+    - { key: applicant, label: 申請人, width: 8 }
+    - { key: status, label: 狀態, width: 8 }
+    - { key: due, label: 到期, width: 10 }
+  on_select:                    # 在工單上按 Enter：帶單號開「查單號」
+    run: "1.1"
+    params: { order_no: "{id}" }
+  # 工單動作：空白鍵多選（* 全選），再按動作鍵；每張工單排一個任務進佇列。
+  # params 可用 {欄位} 取該列資料。全部跑完會自動重新取清單。
+  actions:
+    - key: a
+      label: 自動過流程
+      service: oa_approve
+      params: { ticket_id: "{id}", status: "{status}", node: "{node}" }   # 送出前核對狀態與流程節點
+      confirm: true
+    - key: d
+      label: 下載文件
+      service: oa_download
+      params: { ticket_id: "{id}", title: "{title}", applicant: "{applicant}" }
+
+items:
+  - key: "1"
+    label: 查詢
+    type: submenu
+    items:
+      - key: "1"
+        label: 查單號
+        type: service
+        service: query_order
+        fields:
+          - { name: order_no, label: 單號, required: true, pattern: "^[A-Z]{2}\\d{8}$" }
+      - key: "2"
+        label: 匯出日報
+        type: service
+        service: export_report
+        fields:
+          - { name: date, label: 日期, type: date, default: today }
+          - { name: fmt, label: 格式, type: choice, options: [xlsx, csv], default: xlsx }
+      - key: "3"
+        label: 登入測試（密碼不寫入歷史）
+        type: service
+        service: query_order
+        fields:
+          - { name: user, label: 帳號, required: true }
+          - { name: password, label: 密碼, required: true, secret: true }
+
+  - key: "2"
+    label: 每日例行
+    type: batch
+    confirm: true
+    fields:
+      - { name: date, label: 日期, type: date, default: today }
+    steps:
+      - service: export_report
+      - service: query_order
+        params: { order_no: "{prev.order_no}" }
+      - service: notify
+        params: { text: "日報 {date} 完成，單號 {prev.order_no}" }
+
+  - key: "3"
+    label: 測試工具
+    type: submenu
+    items:
+      - key: "1"
+        label: 快任務（按多次可排很多個）
+        type: service
+        service: quick_job
+      - key: "2"
+        label: 慢任務 5 秒（可按 c 取消）
+        type: service
+        service: slow_job
+      - key: "3"
+        label: 失敗任務
+        type: submenu
+        items:
+          - { key: "1", label: 回傳 Failure, type: service, service: fail_job, params: { mode: failure } }
+          - { key: "2", label: 拋出例外, type: service, service: fail_job, params: { mode: exception } }
+          - { key: "3", label: 登入失效, type: service, service: fail_job, params: { mode: auth } }
+          - { key: "4", label: 回傳 Waiting（v1 不支援）, type: service, service: fail_job, params: { mode: waiting } }
+      - key: "4"
+        label: 批次：第 2 步失敗
+        type: batch
+        steps:
+          - service: quick_job
+          - service: fail_job
+          - service: quick_job
+      - key: "5"
+        label: 批次：10 步
+        type: batch
+        steps:
+          - { service: quick_job, params: { n: 1 } }
+          - { service: quick_job, params: { n: 2 } }
+          - { service: quick_job, params: { n: 3 } }
+          - { service: quick_job, params: { n: 4 } }
+          - { service: quick_job, params: { n: 5 } }
+          - { service: quick_job, params: { n: 6 } }
+          - { service: quick_job, params: { n: 7 } }
+          - { service: quick_job, params: { n: 8 } }
+          - { service: quick_job, params: { n: 9 } }
+          - { service: quick_job, params: { n: 10 } }
+      - key: "6"
+        label: 一次排 20 個任務
+        type: service
+        service: quick_job
+        repeat: 20
+      - key: "7"
+        label: 空服務（排程用）
+        type: service
+        service: noop
+      - key: "8"
+        label: 不穩定任務（自動重試）
+        type: service
+        service: flaky_job
+
+  - key: "7"
+    label: 設定
+    type: view
+    view: settings
+
+  - key: "8"
+    label: 定時批次
+    type: view
+    view: schedule
+
+  - key: "9"
+    label: 執行歷史
+    type: view
+    view: history

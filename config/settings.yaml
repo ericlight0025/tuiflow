@@ -1,0 +1,77 @@
+# tuiflow 所有可調參數都在這一頁。TUI 內按 s 開「設定頁」也能直接改（會保留這些註解）。
+# 相對路徑以專案根目錄為準。
+
+# ---------- 一般 ----------
+db_path: data/tuiflow.db
+log_dir: data/logs
+log_level: INFO            # DEBUG / INFO / WARNING / ERROR
+theme: textual-dark        # 設定頁可選全部內建主題並即時預覽；按 t 輪換
+download_dir: data/downloads   # 下載文件存放處（會再依日期分資料夾）
+
+# ---------- 程式視窗（Windows Terminal） ----------
+# run.bat 會開一個專用視窗：置中、長寬占螢幕百分比、用下面的字型。
+# 字體大小是終端機的設定；第一次改完若沒生效，關掉所有 Windows Terminal 視窗再開一次。
+window:
+  enabled: true            # false = 直接在目前的命令列視窗執行
+  width_pct: 33
+  height_pct: 33
+  font_size: 16            # 字體大小（pt）
+  font_face: Cascadia Mono # 中文會自動改用系統字型顯示
+
+# ---------- 彈出視窗（表單、確認框、詳情） ----------
+dialog:
+  width_pct: 33            # 寬度占畫面百分比（置中）
+  height_pct: 33           # 高度占畫面百分比；內容放不下會出現捲軸
+
+# ---------- 瀏覽器（Selenium） ----------
+browser_driver_path: null  # 公司若封鎖 Selenium Manager 下載 driver，在這裡指定 msedgedriver.exe 路徑
+login_url: https://www.bing.com   # tuiflow login 開啟的網址
+
+# ---------- 失敗自動重試 ----------
+# 只對「可重試」的失敗生效：網路斷線、逾時、service 回 Failure(retryable=True)。
+# services.yaml 裡個別服務可用 retry: {times, backoff_sec} 覆寫。
+retry:
+  times: 2                 # 失敗後最多再試幾次（0 = 不重試）
+  backoff_sec: 1           # 第一次重試等幾秒，之後每次加倍
+
+# ---------- 試跑（dry-run） ----------
+dry_run:
+  default: false           # 開啟時預設就在試跑模式（不真的送出、不寫檔）
+
+# ---------- 主畫面工單清單 ----------
+ticket_panel:
+  refresh_sec: 300         # 自動更新秒數（0 = 只在啟動與按 r 時）
+  remember_filter: true    # 記住上次的篩選條件
+  cache_ttl_sec: 60        # 清單快取秒數：這段時間內自動更新不再打 OA（按 r 一定重抓；0 = 不快取）
+  show_cache_on_start: true  # 啟動時先顯示上次的清單，背景再更新
+
+# ---------- 定時批次 ----------
+schedule:
+  enabled: true
+  catch_up: false          # 程式沒開而錯過的排程，啟動後是否補跑一次
+  jobs:
+    - name: 早上例行（空服務）
+      run: "3.7"           # 選單路徑
+      at: "08:30"          # 每天幾點（HH:MM）
+      days: [mon, tue, wed, thu, fri]
+      enabled: true
+    - name: 每 30 分鐘心跳（空服務）
+      run: "3.7"
+      every_min: 30        # 每幾分鐘（和 at 二選一）
+      enabled: true
+
+# ---------- 完成通知 ----------
+notify:
+  enabled: true
+  service: notify          # services.yaml 裡的通知服務（目前是 mock：寫入 data/notifications.log）
+  events: [batch, group, schedule, failure]   # batch 批次結束 / group 多張工單動作結束 / schedule 排程結束 / failure 任何失敗
+
+# ---------- 匯出 ----------
+export:
+  dir: data/exports
+  format: xlsx             # xlsx / csv
+
+# ---------- 設定熱重載 ----------
+reload:
+  auto: true               # 偵測 config/*.yaml 變更自動重載
+  check_sec: 2

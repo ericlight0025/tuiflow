@@ -1,0 +1,27 @@
+# 弱點掃描紀錄
+
+## 2026-12-09
+
+範圍：`tuiflow/`、`services/`、`config/`、git 全部歷史。工具：pip-audit、bandit，加上人工檢查。
+
+| # | 項目 | 結果 | 處理 |
+|---|---|---|---|
+| 1 | 相依套件已知漏洞（pip-audit） | 無 | — |
+| 2 | 靜態掃描（bandit） | 只有低風險 5 項：mock 用 `random`、launcher 用 `subprocess`（list 參數、沒有 shell） | 不用改 |
+| 3 | git 歷史中的密碼、token | 無；只有環境變數名稱 `CORP_API_TOKEN` 這種佔位 | — |
+| 4 | 匯出 xlsx／csv 的公式注入：OA 標題如果是 `=HYPERLINK(...)`，Excel 開檔會當公式 | **已修** | xlsx 一律存成文字；csv 開頭加 `'` |
+| 5 | 排程畫面的名稱用 Rich markup 解析，名稱含 `[/x]` 會讓畫面出錯 | **已修** | 改用純文字 |
+| 6 | Selenium 範本把工單號直接拼進網址 | **已修** | 改成 URL 編碼 |
+| 7 | 畫面顯示 OA 資料（工單清單、歷史、詳情、通知） | 安全 | 都用純文字，不解析 markup |
+| 8 | `{prev.x}` 參數代換 | 安全 | 只查 dict，不能碰物件屬性 |
+| 9 | SQL | 安全 | 參數化；f-string 只用在程式內固定的表名、欄名 |
+| 10 | `secret: true` 欄位 | 安全 | 不寫入 DB、log、匯出 |
+| 11 | YAML 載入 | 安全 | `safe_load`／ruamel safe |
+| 12 | TLS | 預設驗證憑證（`verify_tls: true`） | 公司若要關掉，只對單一服務設定 |
+
+## 到公司要注意（設計上的信任邊界，不是 bug）
+
+- `services.yaml` 和 `TUIFLOW_SERVICES` 會載入指定的 Python 類別：能改 `config/` 的人就能執行程式碼。`config/` 只給自己寫入權限。
+- `data/`（SQLite、state.json、logs、匯出）是明文，會有工單資料。放在自己的使用者資料夾，不要放共用磁碟。
+- 服務的錯誤訊息會進歷史；真服務拋例外時不要把 token 或完整網址放進訊息。
+- repo 是公開的：公司程式碼、網址、設定只放 `services/company/`、`config/services.company.yaml`（已在 .gitignore）。

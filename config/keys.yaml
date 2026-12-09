@@ -1,0 +1,25 @@
+# 快速鍵設定。鍵名用 Textual 寫法：h、f1、ctrl+r、shift+f2、escape ...
+# 數字鍵 0-9 保留給選單，不能用在這裡。也可以在設定頁（s）直接改，存檔立即生效。
+
+# 全域鍵：任何畫面（表單除外）都有效。
+# 可以給一個鍵或一個 list（多個鍵做同一件事）。
+global:
+  history: h          # 開執行歷史
+  cancel: c           # 取消目前執行中的任務
+  home: m             # 回到主選單
+  quit: [q, ctrl+q]   # 離開
+  back: escape        # 返回上一層（0 永遠也能返回）
+  refresh: r          # 重新取主畫面工單清單
+  dry_run: ctrl+d     # 切換試跑模式（不真的送出、不寫檔）
+  settings: s         # 設定頁
+  schedule: p         # 排程畫面
+  reload: ctrl+l      # 重新載入 config/*.yaml
+  theme: t            # 輪換佈景主題（會記到 settings.yaml）
+
+# 直達鍵：按一下直接啟動某個選單項目（用選單路徑，例如 "1.1" = 查詢 › 查單號）。
+# 有 fields 的項目一樣會先跳表單；submenu 會直接開到那一層。
+shortcuts:
+  - { key: f1, run: "1.1", label: 查單號 }
+  - { key: f2, run: "1.2", label: 匯出日報 }
+  - { key: f5, run: "2",   label: 每日例行 }
+  - { key: ctrl+t, run: "3", label: 測試工具 }

@@ -1,0 +1,181 @@
+# tuiflow
+
+個人用、YAML 驅動的 TUI 自動化工具（Python + Textual）。按數字鍵選功能，背景單一 Worker 依序執行，結果存 SQLite，可在 TUI 查歷史。
+
+在家用 `services/mock` 把框架做完；到公司只新增 `services/company/` 與 `config/services.company.yaml`，核心不動。
+
+設計文件：個人 TUI 自動化框架 設計文件 v1（Claude Doc）
+
+![主畫面：選單 + OA 工單](docs/screenshots/6_tickets_selected.png)
+
+## 架構
+
+![架構圖](docs/architecture.png)
+
+畫面只跟 `Engine` 說話；任務排進一條佇列，由一個背景 Worker 依序執行服務，狀態經 `EventBus` 回到畫面。工單清單用 `Engine.fetch` 直接呼叫，不進佇列。完整說明（任務狀態、自動過流程的防呆、目錄職責）見 [docs/architecture.html](docs/architecture.html)。
+
+![任務狀態](docs/task-states.png)
+
+## 安裝與執行
+
+需要 Python 3.12 以上。
+
+```bat
+py -m venv .venv
+.venv\Scripts\pip install -e .[dev]
+.venv\Scripts\python -m tuiflow check   :: 只檢查 YAML
+run.bat                                 :: 開 TUI（建議在 Windows Terminal）
+```
+
+macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m tuiflow`
+
+跑測試：`.venv\Scripts\python -m pytest`
+
+## 操作
+
+| 鍵 | 動作 |
+|---|---|
+| `1`-`9` | 選擇選單項目（也可上下鍵 + Enter） |
+| `0` / `Esc` | 返回上一層 |
+| `m` | 回主選單 |
+| `h` | 執行歷史 |
+| `c` | 取消執行中的任務 |
+| `q` / `Ctrl+Q` | 離開 |
+| `r` | 重新取主畫面工單清單（不管快取） |
+| `s` | 設定頁（所有參數一頁修改，`Ctrl+S` 儲存立即生效） |
+| `p` | 定時批次畫面 |
+| `Ctrl+D` | 切換試跑模式（不真的送出、不寫檔） |
+| `Ctrl+L` | 重新載入 config/*.yaml（也會自動偵測變更） |
+| `t` | 輪換佈景主題（記到 `settings.yaml`） |
+| `F1` `F2` `F5` `Ctrl+T` | 直達鍵（在 `config/keys.yaml` 或設定頁修改） |
+
+以上全部的鍵都可以改：按 `s` 進設定頁的「快速鍵」區塊，直接輸入或按「錄」後按下想要的鍵。直達鍵可新增、刪除，選要開的選單項目。工單動作鍵（`a`、`d`）也在這裡改。存檔會寫回 `keys.yaml`／`menu.yaml`（保留註解），立即生效；鍵重複或格式錯會標出來，不會存。
+
+表單：`Enter` 下一欄、最後一欄 `Enter` 或 `Ctrl+S` 送出、`Esc` 取消。
+歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱、`x` 匯出 xlsx/csv（`settings.yaml` 的 `export`）。命令列也可以：`tuiflow export --days 7 --format csv`。
+
+畫面右側是佇列面板（執行中、排隊中、最近結果），底部狀態列顯示目前任務、佇列數與最後結果。
+
+## 主畫面 OA 工單（目前為 mock）
+
+啟動時呼叫 `home_panel.service`（`oa_tickets`）取工單清單顯示在主選單下方。這次呼叫不排進佇列，也不寫進歷史，之後每 `refresh_sec` 秒自動更新，按 `r` 可以手動更新。
+
+| 鍵（清單有焦點時，`Tab` 切換） | 動作 |
+|---|---|
+| `空白` | 選取／取消目前這張（可多選） |
+| `*` | 全選／全不選 |
+| `a` | 自動過流程（`oa_approve`）：每張排一個任務，執行前會確認 |
+| `d` | 下載文件（`oa_download`）：存到 `settings.yaml` 的 `download_dir/日期/` |
+| `Enter` | 帶單號開「查單號」（`on_select`） |
+
+`/` 可以篩選（關鍵字用空白分隔，每個都要符合），條件會記住；`*` 全選只選篩選後看得到的。沒有選取時，動作只對游標所在那一張。
+
+**快取**：啟動時先顯示上次的清單（灰色、標「快取」），背景再抓新的。`cache_ttl_sec` 秒內自動更新不會重打 API。按動作鍵時如果清單不是剛抓的，會先重抓並比對：已經不在清單的工單直接略過，狀態變了的會列在確認框讓你確認。過流程的服務送出前也會再查一次當下狀態。處理中的工單前面顯示 `⋯`，全部跑完後會自動重新取清單。
+
+這三支服務目前都是 `services/mock/oa.py` 的 mock：「退回」狀態的工單過流程會失敗，成功的會從清單消失。公司版的寫法範本在 `services/examples/`（`OATickets`、`OAApprove`、`OADownload`）。動作在 `menu.yaml` 的 `home_panel.actions` 設定，`params` 可以用 `{欄位}` 取那一列的值。
+
+## 其他功能（參數都在 `settings.yaml`，按 `s` 在設定頁修改）
+
+- **失敗自動重試**：只有可重試的失敗才會重試，包括網路斷線、逾時、`Failure(retryable=True)`。次數和等待時間在 `retry` 設定，第二次之後等待時間加倍。各服務可以在 `services.yaml` 用 `retry:` 個別覆寫。測試工具 › 8「不穩定任務」可以看效果。
+- **試跑**：`Ctrl+D` 全域切換，狀態列會出現黃色「試跑模式」。確認框有「先試跑 (D)」可以單次試跑。服務用 `ctx.dry_run` 判斷要不要跳過有副作用的步驟，mock 服務都已支援。
+- **定時批次**：排程器真的會照時間觸發，`schedule.jobs` 可以設 `at: "08:30"` 加 `days`，或用 `every_min`。目前兩個排程都是觸發空服務（`MockNoop`）。最後執行時間存在 `data/state.json`，重開不會重複觸發；程式沒開而錯過的排程預設略過（`catch_up`）。`p` 畫面可以啟用／停用排程或立即執行一次。
+- **完成通知**：批次結束、多張工單動作結束、排程結束、任何失敗時，呼叫 `notify.service`。目前是 mock，會寫到 `data/notifications.log`。
+- **佈景主題**：設定頁可選 21 個 Textual 內建主題，選了立即預覽，沒存檔就還原。`t` 直接輪換。
+- **熱重載**：改 `config/*.yaml` 會自動重載。設定寫錯時保留舊設定，並提示錯在哪裡。
+
+## 設定檔（`config/`）
+
+| 檔案 | 內容 |
+|---|---|
+| `menu.yaml` | 選單樹、批次步驟、輸入欄位、主畫面清單（`home_panel`） |
+| `services.yaml` | 有哪些服務、用哪個類別、怎麼認證（在家指向 mock） |
+| `keys.yaml` | 全域鍵與直達鍵 |
+| `settings.yaml` | 所有可調參數：路徑、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
+
+設定資料夾預設 `./config`，可用環境變數 `TUIFLOW_CONFIG` 指定；服務檔可用 `TUIFLOW_SERVICES` 指定（`run.bat` 偵測到 `services.company.yaml` 會自動用它）。
+
+### menu.yaml 項目類型
+
+| type | 必填 | 按下後 |
+|---|---|---|
+| `submenu` | `items` | 進子選單 |
+| `service` | `service`；選用 `fields`、`params`、`repeat` | 有 fields 先跳表單，否則直接排入佇列 |
+| `batch` | `steps`；選用 `fields`、`confirm` | 表單 → 確認 → 依序執行，任一步失敗就停 |
+| `view` | `view: history` | 開執行歷史 |
+
+欄位型別：`text`、`date`（`default: today`）、`int`、`choice`（配 `options`）。可加 `required`、`pattern`、`secret: true`（不寫入歷史，重跑時要重新輸入）。
+
+批次步驟的 `params` 可以用 `{欄位名}` 與 `{prev.xxx}`（上一步 `Success.data`）。
+
+### keys.yaml
+
+```yaml
+global:
+  history: h
+  cancel: c
+  home: m
+  quit: [q, ctrl+q]
+  back: escape
+  refresh: r
+  dry_run: ctrl+d
+  settings: s
+  schedule: p
+  reload: ctrl+l
+  theme: t
+shortcuts:
+  - { key: f1, run: "1.1", label: 查單號 }   # run = 選單路徑
+  - { key: f5, run: "2",   label: 每日例行 }
+```
+
+數字鍵保留給選單；重複的鍵、不存在的選單路徑，啟動時就會報錯並指出位置。
+
+## 寫一個服務
+
+```python
+from tuiflow.services import Service, Success, Failure
+
+class MyService(Service):
+    def run(self, task, ctx):
+        if ctx.cancelled():
+            return self.cancelled_result()
+        return Success(data={"x": 1}, message="完成")
+```
+
+- 同步撰寫即可，在 Worker 執行緒中跑；拋出的例外會被接住變成失敗紀錄。
+- API 類繼承 `HttpService`（`self.client(ctx)` 已套 auth），網頁類繼承 `SeleniumService`（實作 `run_browser`，driver 會自動關）。範本在 `services/examples/`。
+- `services/company/` 已在 `.gitignore`，公司程式碼只放公司電腦，也不會打進 wheel。
+- 有副作用的服務一定要看 `ctx.dry_run`：試跑時做完檢查就回 Success，不按送出、不寫檔。
+- **寫入類服務**（簽核、送單）在 `services.yaml` 設 `write: true`：預設只送一次，不套用全域重試。送出前要再讀一次並核對單號、狀態、流程節點，不符或讀不到就回 Failure。送出後逾時，框架會呼叫服務的 `check_outcome(task, ctx)` 唯讀查明：`"written"` 視為成功、`"not_written"` 才重送、`None` 記為「送出結果待確認」。服務端支援冪等鍵（`ctx.idempotency_key`）時可加 `idempotent: true`。
+- 同一個資料庫只能開一個 tuiflow（`<db>.lock` 檔案鎖），第二個會提示後退出。
+
+## 到公司
+
+1. clone 這個 repo，建 venv，`pip install -e .[selenium]`（Windows 整合認證另裝 `httpx-negotiate-sspi` 或 `httpx-ntlm`）。
+2. `config/services.company.example.yaml` 複製成 `config/services.company.yaml`，填真實 URL。
+3. 在 `services/company/` 寫服務（參考 `services/examples/`）。
+4. `run.bat login` 開瀏覽器手動登入 SSO 一次，之後 Selenium 沿用 profile。
+5. `run.bat check` 確認設定，然後 `run.bat`。
+
+## 目錄
+
+```
+config/            YAML 設定
+tuiflow/
+  app.py           Textual App、快速鍵註冊
+  views/           選單、工單清單、表單、確認、歷史、狀態列、佇列面板
+  controller/      MenuController、keymap
+  tasks/           Engine（Facade）、Worker、BatchRunner、EventBus、models
+  services/        Service 介面、HttpService、SeleniumService、auth
+  storage/         Repository（SQLite WAL）、config_loader
+services/mock/     在家用的 MockEcho、MockSlow、MockFail、MockFlaky、MockNoop、MockNotify、OA 工單三支（oa.py）
+services/examples/ 公司服務寫法範本
+tests/             引擎、佇列壓力、重啟復原、設定、TUI 操作測試
+```
+
+## v1 不做
+
+WAITING 輪詢（狀態已保留）、多 Worker、瀏覽器池。見設計文件 v2 路線圖。
+
+## 授權
+
+MIT，見 [LICENSE](LICENSE)。

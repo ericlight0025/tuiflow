@@ -1,0 +1,54 @@
+# 在家用：同樣的 service id 指向 mock，menu.yaml 不用改。
+# 公司版另存 services.company.yaml（不進 Git），用 TUIFLOW_SERVICES=services.company.yaml 切換。
+auth:
+  home_browser:
+    type: browser_profile
+    profile_dir: "%LOCALAPPDATA%/tuiflow/edge-profile"
+    browser: edge
+
+services:
+  query_order:
+    class: services.mock.echo:MockEcho
+    label: 查單號
+    delay_sec: 1
+  export_report:
+    class: services.mock.slow:MockSlow
+    label: 匯出日報
+    seconds: 2
+  notify:
+    class: services.mock.notify:MockNotify   # 代替 Teams / Email
+    label: 通知
+  noop:
+    class: services.mock.noop:MockNoop       # 空服務，給定時批次用
+    label: 空服務
+  flaky_job:
+    class: services.mock.flaky:MockFlaky     # 前幾次失敗、之後成功，驗證自動重試
+    label: 不穩定任務
+    fail_times: 2
+    retry: { times: 3, backoff_sec: 0.5 }
+  slow_job:
+    class: services.mock.slow:MockSlow
+    label: 慢任務
+    seconds: 5
+  quick_job:
+    class: services.mock.echo:MockEcho
+    label: 快任務
+    delay_sec: 0.3
+  oa_tickets:
+    class: services.mock.oa:MockOATickets
+    label: OA 工單清單
+    count: 12
+    delay_sec: 0.8
+  oa_approve:
+    class: services.mock.oa:MockOAApprove
+    label: 自動過流程
+    step_sec: 0.4
+    write: true          # 寫入類：預設只送一次；逾時先唯讀查明（check_outcome），確認沒寫入才重送
+    # idempotent: true   # 服務端支援冪等鍵（ctx.idempotency_key）時才打開
+  oa_download:
+    class: services.mock.oa:MockOADownload
+    label: 下載文件
+    delay_sec: 0.6
+  fail_job:
+    class: services.mock.fail:MockFail
+    label: 失敗任務
