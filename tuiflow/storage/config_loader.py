@@ -109,6 +109,7 @@ GLOBAL_ACTIONS = {
     "settings": ("s",),
     "schedule": ("p",),
     "reload": ("ctrl+l",),
+    "theme": ("t",),
 }
 
 

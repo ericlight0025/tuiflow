@@ -81,6 +81,7 @@ class TuiflowApp(App):
         self.bind(",".join(k["schedule"]), "schedule", description="排程")
         self.bind(",".join(k["settings"]), "settings", description="設定")
         self.bind(",".join(k["reload"]), "reload", description="重載設定", show=False)
+        self.bind(",".join(k["theme"]), "cycle_theme", description="主題", show=False)
         for sc in self.config.keys.shortcuts:
             self.bind(sc.key, f"shortcut('{sc.run}')", description=sc.label, show=False)
 
@@ -193,20 +194,40 @@ class TuiflowApp(App):
         self.notify(f"已重新載入設定{'（' + reason + '）' if reason else ''}", timeout=3)
         return True
 
-    def save_settings(self, changes: dict, job_changes: dict | None = None) -> bool:
-        """寫回 settings.yaml 並重載；重載失敗就還原檔案。"""
-        from tuiflow.storage.settings_writer import update_settings
+    def save_settings(self, changes: dict, job_changes: dict | None = None, *,
+                      global_keys: dict | None = None, shortcuts: list | None = None,
+                      action_keys: dict | None = None) -> bool:
+        """寫回 settings.yaml / keys.yaml / menu.yaml 並重載；重載失敗（例如鍵衝突）就全部還原。"""
+        from tuiflow.storage.settings_writer import update_action_keys, update_keys, update_settings
 
-        path = Path(self.config.settings["_config_dir"]) / "settings.yaml"
-        backup = update_settings(path, changes, job_changes)
+        d = Path(self.config.settings["_config_dir"])
+        backups: dict[Path, str] = {}
+        if changes or job_changes:
+            backups[d / "settings.yaml"] = update_settings(d / "settings.yaml", changes, job_changes)
+        if global_keys is not None or shortcuts is not None:
+            backups[d / "keys.yaml"] = update_keys(d / "keys.yaml", global_keys, shortcuts)
+        if action_keys:
+            backups[d / "menu.yaml"] = update_action_keys(d / "menu.yaml", action_keys)
         if self.reload_config("設定頁儲存"):
             return True
-        path.write_text(backup, encoding="utf-8")
+        for p, text in backups.items():
+            p.write_text(text, encoding="utf-8")
         self._mtimes = self._config_mtimes()
         return False
 
     def action_reload(self) -> None:
         self.reload_config("手動")
+
+    def action_cycle_theme(self) -> None:
+        from tuiflow.settings_schema import THEMES
+        from tuiflow.storage.settings_writer import update_settings
+        names = [t for t in THEMES if t in self.available_themes]
+        nxt = names[(names.index(self.theme) + 1) % len(names)] if self.theme in names else names[0]
+        self.theme = nxt
+        self.config.settings["theme"] = nxt
+        update_settings(Path(self.config.settings["_config_dir"]) / "settings.yaml", {"theme": nxt})
+        self._mtimes = self._config_mtimes()  # 自己寫的，不觸發熱重載
+        self.notify(f"主題：{nxt}", timeout=2)
 
     def action_settings(self) -> None:
         from tuiflow.views.settings_screen import SettingsScreen

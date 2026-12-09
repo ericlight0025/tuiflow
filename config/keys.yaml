@@ -1,5 +1,5 @@
 # 快速鍵設定。鍵名用 Textual 寫法：h、f1、ctrl+r、shift+f2、escape ...
-# 數字鍵 0-9 保留給選單，不能用在這裡。改完重開 tuiflow 生效。
+# 數字鍵 0-9 保留給選單，不能用在這裡。也可以在設定頁（s）直接改，存檔立即生效。
 
 # 全域鍵：任何畫面（表單除外）都有效。
 # 可以給一個鍵或一個 list（多個鍵做同一件事）。
@@ -14,6 +14,7 @@ global:
   settings: s         # 設定頁
   schedule: p         # 排程畫面
   reload: ctrl+l      # 重新載入 config/*.yaml
+  theme: t            # 輪換佈景主題（會記到 settings.yaml）
 
 # 直達鍵：按一下直接啟動某個選單項目（用選單路徑，例如 "1.1" = 查詢 › 查單號）。
 # 有 fields 的項目一樣會先跳表單；submenu 會直接開到那一層。

@@ -6,7 +6,12 @@ from typing import Any
 
 from tuiflow.errors import ConfigError
 
-THEMES = ["textual-dark", "textual-light", "nord", "gruvbox", "tokyo-night", "monokai", "dracula"]
+THEMES = [  # Textual 內建主題
+    "textual-dark", "textual-light", "nord", "gruvbox", "tokyo-night", "monokai", "dracula", "flexoki",
+    "catppuccin-mocha", "catppuccin-macchiato", "catppuccin-frappe", "catppuccin-latte",
+    "solarized-dark", "solarized-light", "atom-one-dark", "atom-one-light",
+    "rose-pine", "rose-pine-moon", "rose-pine-dawn", "ansi-dark", "ansi-light",
+]
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 NOTIFY_EVENTS = ["batch", "group", "schedule", "failure"]
 
@@ -28,7 +33,7 @@ SCHEMA: list[Setting] = [
     Setting("db_path", "資料庫路徑", "path", "data/tuiflow.db", "一般", help="改了要重開才生效"),
     Setting("log_dir", "Log 資料夾", "path", "data/logs", "一般", help="改了要重開才生效"),
     Setting("log_level", "Log 等級", "choice", "INFO", "一般", ["DEBUG", "INFO", "WARNING", "ERROR"]),
-    Setting("theme", "佈景主題", "choice", "textual-dark", "一般", THEMES),
+    Setting("theme", "佈景主題", "choice", "textual-dark", "一般", THEMES, help="選了立即預覽；按 t 也能輪換"),
     Setting("download_dir", "下載資料夾", "path", "data/downloads", "一般"),
     Setting("window.enabled", "用專用視窗開啟", "bool", True, "程式視窗", help="Windows Terminal；關掉 = 在目前視窗執行"),
     Setting("window.width_pct", "視窗寬度 %", "int", 33, "程式視窗", min=20, help="置中，下次開啟生效"),

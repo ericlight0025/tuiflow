@@ -82,7 +82,7 @@ class FormScreen(ModalScreen[dict | None]):
                     if f.secret:
                         value = ""
                     if f.type == "choice":
-                        yield Select([(o, o) for o in f.options], value=value if value in f.options else Select.BLANK,
+                        yield Select([(o, o) for o in f.options], value=value if value in f.options else Select.NULL,
                                      id=f"f_{f.name}", allow_blank=not f.required)
                     else:
                         yield Input(value=value, id=f"f_{f.name}", password=f.secret, placeholder=self._placeholder(f))
@@ -110,7 +110,7 @@ class FormScreen(ModalScreen[dict | None]):
         for f in self.item.fields:
             w = self.query_one(f"#f_{f.name}")
             v = w.value
-            out[f.name] = "" if v is Select.BLANK or v is None else str(v)
+            out[f.name] = "" if v is Select.NULL or v is None else str(v)
         return out
 
     def action_submit(self) -> None:

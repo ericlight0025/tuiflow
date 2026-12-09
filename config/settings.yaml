@@ -5,7 +5,7 @@
 db_path: data/tuiflow.db
 log_dir: data/logs
 log_level: INFO            # DEBUG / INFO / WARNING / ERROR
-theme: textual-dark        # textual-dark / textual-light / nord / gruvbox / tokyo-night / monokai / dracula
+theme: textual-dark        # 設定頁可選全部內建主題並即時預覽；按 t 輪換
 download_dir: data/downloads   # 下載文件存放處（會再依日期分資料夾）
 
 # ---------- 程式視窗（Windows Terminal） ----------
