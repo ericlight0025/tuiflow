@@ -8,6 +8,14 @@
 
 ![主畫面：選單 + OA 工單](docs/screenshots/6_tickets_selected.png)
 
+## 架構
+
+![架構圖](docs/architecture.png)
+
+畫面只跟 `Engine` 說話；任務排進一條佇列，由一個背景 Worker 依序執行服務，狀態經 `EventBus` 回到畫面。工單清單用 `Engine.fetch` 直接呼叫，不進佇列。完整說明（任務狀態、自動過流程的防呆、目錄職責）見 [docs/architecture.html](docs/architecture.html)。
+
+![任務狀態](docs/task-states.png)
+
 ## 安裝與執行
 
 需要 Python 3.12 以上。
