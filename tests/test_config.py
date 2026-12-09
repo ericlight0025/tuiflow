@@ -22,7 +22,7 @@ def _break(cfg_dir, old, new, file="menu.yaml"):
     ("service: query_order\n        fields:\n          - { name: order_no",
      "service: nope\n        fields:\n          - { name: order_no", "items[0].items[0].service"),
     ('  - key: "2"\n    label: 每日例行', '  - key: "1"\n    label: 每日例行', "items[1].key"),
-    ('  - key: "9"', '  - key: "0"', "items[3].key"),
+    ('  - key: "9"', '  - key: "0"', "items[5].key"),
     ("type: view", "type: weird", "items[3].type"),
 ])
 def test_menu_errors_point_to_path(cfg_dir, old, new, path):

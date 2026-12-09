@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   finished_at   TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_state   ON tasks(state);
+CREATE INDEX IF NOT EXISTS idx_tasks_group   ON tasks(group_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_tasks_batch   ON tasks(batch_id, step_index);
 CREATE INDEX IF NOT EXISTS idx_batches_key   ON batches(menu_key, state);
@@ -65,7 +66,23 @@ class Repository:
         self._local = threading.local()
         conn = self._conn()
         conn.execute("PRAGMA journal_mode = WAL")
+        self._migrate(conn)
         conn.executescript(SCHEMA)
+
+    MIGRATIONS = {
+        "tasks": {"attempts": "INTEGER NOT NULL DEFAULT 0", "dry_run": "INTEGER NOT NULL DEFAULT 0",
+                  "group_id": "TEXT"},
+        "batches": {"dry_run": "INTEGER NOT NULL DEFAULT 0"},
+    }
+
+    def _migrate(self, conn: sqlite3.Connection) -> None:
+        """舊版 DB 補欄位；新 DB 由 SCHEMA 建表後再補。"""
+        conn.executescript(SCHEMA.split("CREATE INDEX")[0])
+        for table, cols in self.MIGRATIONS.items():
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for col, ddl in cols.items():
+                if col not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}")
 
     def _conn(self) -> sqlite3.Connection:
         c = getattr(self._local, "conn", None)
@@ -88,23 +105,25 @@ class Repository:
         self._conn().execute(
             """INSERT OR REPLACE INTO tasks
                (id, batch_id, step_index, menu_key, service_id, label, params_json, state, message,
-                result_json, reason, created_at, started_at, finished_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                result_json, reason, created_at, started_at, finished_at, attempts, dry_run, group_id)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (t.id, t.batch_id, t.step_index, t.menu_key, t.service_id, t.label,
              json.dumps(_public(t.params, t.secret_keys), ensure_ascii=False, default=str),
              str(t.state), t.message,
              json.dumps(t.result_data, ensure_ascii=False, default=str) if t.result_data is not None else None,
-             t.reason, _ts(t.created_at), _ts(t.started_at), _ts(t.finished_at)),
+             t.reason, _ts(t.created_at), _ts(t.started_at), _ts(t.finished_at), t.attempts, int(t.dry_run),
+             t.group_id),
         )
 
     def save_batch(self, b: Batch) -> None:
         self._conn().execute(
             """INSERT OR REPLACE INTO batches
-               (id, menu_key, label, steps_json, current_step, state, params_json, reason, created_at, finished_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               (id, menu_key, label, steps_json, current_step, state, params_json, reason, created_at, finished_at,
+                dry_run)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (b.id, b.menu_key, b.label, json.dumps(b.steps, ensure_ascii=False), b.current_step, str(b.state),
              json.dumps(_public(b.params, b.secret_keys), ensure_ascii=False, default=str),
-             b.reason, _ts(b.created_at), _ts(b.finished_at)),
+             b.reason, _ts(b.created_at), _ts(b.finished_at), int(b.dry_run)),
         )
 
     # ---------- 讀取 ----------
@@ -116,7 +135,7 @@ class Repository:
             state=TaskState(r["state"]), menu_key=r["menu_key"], batch_id=r["batch_id"], step_index=r["step_index"],
             created_at=_dt(r["created_at"]), started_at=_dt(r["started_at"]), finished_at=_dt(r["finished_at"]),
             message=r["message"], result_data=json.loads(r["result_json"]) if r["result_json"] else None,
-            reason=r["reason"],
+            reason=r["reason"], attempts=r["attempts"], dry_run=bool(r["dry_run"]), group_id=r["group_id"],
         )
 
     @staticmethod
@@ -125,6 +144,7 @@ class Repository:
             id=r["id"], menu_key=r["menu_key"], label=r["label"], steps=json.loads(r["steps_json"]),
             current_step=r["current_step"], state=TaskState(r["state"]), params=json.loads(r["params_json"]),
             reason=r["reason"], created_at=_dt(r["created_at"]), finished_at=_dt(r["finished_at"]),
+            dry_run=bool(r["dry_run"]),
         )
 
     def get_task(self, task_id: str) -> Task | None:
@@ -148,6 +168,10 @@ class Repository:
             return None
         t = self._task(r)
         return Success(data=t.result_data or {}, message=t.message or "")
+
+    def group_tasks(self, group_id: str) -> list[Task]:
+        rows = self._conn().execute("SELECT * FROM tasks WHERE group_id=? ORDER BY created_at", (group_id,)).fetchall()
+        return [self._task(r) for r in rows]
 
     def has_active_batch(self, menu_key: str) -> bool:
         r = self._conn().execute(

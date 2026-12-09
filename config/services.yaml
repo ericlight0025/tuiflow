@@ -16,9 +16,16 @@ services:
     label: 匯出日報
     seconds: 2
   notify:
-    class: services.mock.echo:MockEcho
+    class: services.mock.notify:MockNotify   # 代替 Teams / Email
     label: 通知
-    delay_sec: 0.3
+  noop:
+    class: services.mock.noop:MockNoop       # 空服務，給定時批次用
+    label: 空服務
+  flaky_job:
+    class: services.mock.flaky:MockFlaky     # 前幾次失敗、之後成功，驗證自動重試
+    label: 不穩定任務
+    fail_times: 2
+    retry: { times: 3, backoff_sec: 0.5 }
   slow_job:
     class: services.mock.slow:MockSlow
     label: 慢任務

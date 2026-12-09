@@ -10,6 +10,10 @@ global:
   quit: [q, ctrl+q]   # 離開
   back: escape        # 返回上一層（0 永遠也能返回）
   refresh: r          # 重新取主畫面工單清單
+  dry_run: ctrl+d     # 切換試跑模式（不真的送出、不寫檔）
+  settings: s         # 設定頁
+  schedule: p         # 排程畫面
+  reload: ctrl+l      # 重新載入 config/*.yaml
 
 # 直達鍵：按一下直接啟動某個選單項目（用選單路徑，例如 "1.1" = 查詢 › 查單號）。
 # 有 fields 的項目一樣會先跳表單；submenu 會直接開到那一層。

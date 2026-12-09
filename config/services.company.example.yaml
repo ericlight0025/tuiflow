@@ -24,9 +24,9 @@ services:
     label: 匯出日報
     auth: corp_browser
     url: https://report.example.local/daily
-  notify:
-    class: services.mock.echo:MockEcho
-    label: 通知
+  notify: { class: services.mock.notify:MockNotify, label: 通知 }
+  noop: { class: services.mock.noop:MockNoop, label: 空服務 }
+  flaky_job: { class: services.mock.flaky:MockFlaky, label: 不穩定任務, retry: { times: 3, backoff_sec: 0.5 } }
   # OA 工單三支服務目前用 mock；真實版範本在 services/examples（OATickets、OAApprove、OADownload）
   oa_tickets: { class: services.mock.oa:MockOATickets, label: OA 工單清單, count: 12 }
   oa_approve: { class: services.mock.oa:MockOAApprove, label: 自動過流程 }

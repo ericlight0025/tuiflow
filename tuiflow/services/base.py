@@ -23,6 +23,8 @@ class ServiceContext:
     cancel: threading.Event  # 使用者按取消時 set，service 自行檢查
     prev: Success | None = None  # 批次中上一步的結果
     settings: dict = field(default_factory=dict)  # settings.yaml
+    dry_run: bool = False  # 試跑：不要做真的送出、寫檔等有副作用的動作
+    attempt: int = 1  # 第幾次嘗試（重試時 > 1）
 
     def cancelled(self) -> bool:
         return self.cancel.is_set()

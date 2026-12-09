@@ -15,10 +15,11 @@ import yaml
 from tuiflow.errors import ConfigError
 from tuiflow.services.auth import NoAuth, build_auth
 from tuiflow.services.base import Service
+from tuiflow.settings_schema import normalize, validate_jobs
 
 ITEM_TYPES = ("submenu", "service", "batch", "view")
 FIELD_TYPES = ("text", "date", "int", "choice")
-VIEWS = ("history",)
+VIEWS = ("history", "schedule", "settings")
 
 
 @dataclass
@@ -104,6 +105,10 @@ GLOBAL_ACTIONS = {
     "quit": ("q",),
     "back": ("escape",),
     "refresh": ("r",),
+    "dry_run": ("ctrl+d",),
+    "settings": ("s",),
+    "schedule": ("p",),
+    "reload": ("ctrl+l",),
 }
 
 
@@ -366,13 +371,6 @@ def _parse_keys(data: dict, menu_root: list[MenuItem], file: str) -> KeysConfig:
     return kc
 
 
-DEFAULT_SETTINGS = {
-    "db_path": "data/tuiflow.db",
-    "log_dir": "data/logs",
-    "log_level": "INFO",
-    "browser_driver_path": None,
-    "download_dir": "data/downloads",
-}
 
 
 def load_config(cfg_dir: Path | None = None) -> AppConfig:
@@ -383,7 +381,7 @@ def load_config(cfg_dir: Path | None = None) -> AppConfig:
         sys.path.insert(0, root)
 
     settings_file = cfg_dir / "settings.yaml"
-    settings = {**DEFAULT_SETTINGS, **(_read_yaml(settings_file) if settings_file.exists() else {})}
+    settings = normalize(_read_yaml(settings_file) if settings_file.exists() else {})
 
     services_file = cfg_dir / os.environ.get("TUIFLOW_SERVICES", "services.yaml")
     services, auth = _load_services(_read_yaml(services_file), str(services_file.name))
@@ -405,6 +403,22 @@ def load_config(cfg_dir: Path | None = None) -> AppConfig:
                 raise ConfigError(f"動作鍵 {act.key} 已用在 keys.yaml 的 {taken[act.key]}",
                                   path=f"home_panel.actions[{i}].key", file=menu_file.name)
 
+    jobs = validate_jobs((settings.get("schedule") or {}).get("jobs"))
+    tmp = AppConfig(cfg_dir, "", menu, services, auth, settings, keys, home_panel)
+    for i, j in enumerate(jobs):
+        it = tmp.find_item(j["run"])
+        if it is None or it.type not in ("service", "batch"):
+            raise ConfigError(f"找不到可執行的選單項目 {j['run']}", path=f"schedule.jobs[{i}].run", file="settings.yaml")
+    settings["schedule"]["jobs"] = jobs
+    if settings["notify"]["enabled"] and settings["notify"]["service"] not in services:
+        raise ConfigError(f"service {settings['notify']['service']!r} 不存在於 services.yaml",
+                          path="notify.service", file="settings.yaml")
+    if home_panel and "refresh_sec" not in (menu_data.get("home_panel") or {}):
+        home_panel.refresh_sec = settings["ticket_panel"]["refresh_sec"]
+
     cfg = AppConfig(cfg_dir, str(menu_data.get("title", "tuiflow")), menu, services, auth, settings, keys, home_panel)
-    settings["download_dir"] = str(cfg.resolve_path(settings.get("download_dir") or "data/downloads"))
+    for k in ("download_dir", "log_dir", "db_path"):
+        settings[k] = str(cfg.resolve_path(settings[k]))
+    settings["export"]["dir"] = str(cfg.resolve_path(settings["export"]["dir"]))
+    settings["_config_dir"] = str(cfg_dir)
     return cfg

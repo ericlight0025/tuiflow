@@ -26,6 +26,7 @@ class HistoryScreen(Screen):
         Binding("r", "rerun", "重跑"),
         Binding("f", "toggle_failed", "只看失敗"),
         Binding("slash", "filter", "篩選"),
+        Binding("x", "export", "匯出"),
     ]
     DEFAULT_CSS = """
     HistoryScreen #bar { height: 1; padding: 0 2; background: $boost; color: $text-muted; }
@@ -126,6 +127,20 @@ class HistoryScreen(Screen):
         obj = self.selected()
         if obj:
             self.tapp.controller.rerun(obj)
+
+    def action_export(self) -> None:
+        from tuiflow.storage.export import export_history
+
+        eng = self.tapp.engine
+        opts = self.tapp.config.settings["export"]
+        rows = eng.history(100000, self.only_failed, self.name_filter or None)
+        try:
+            path = export_history(rows, eng.batch_steps, opts["dir"], opts["format"])
+        except OSError as e:  # 例如 Excel 正開著同名檔
+            self.app.notify(f"匯出失敗：{e}", severity="error")
+            return
+        self.last_export = path
+        self.app.notify(f"已匯出 {len(rows)} 筆到 {path}", timeout=8)
 
     def action_toggle_failed(self) -> None:
         self.only_failed = not self.only_failed

@@ -8,6 +8,7 @@ from typing import Callable
 
 TASK_UPDATED = "task.updated"
 BATCH_UPDATED = "batch.updated"
+GROUP_DONE = "group.done"  # 同一次操作排入的多個任務全部結束
 
 log = logging.getLogger(__name__)
 

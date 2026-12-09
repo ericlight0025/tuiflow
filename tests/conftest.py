@@ -22,7 +22,12 @@ def cfg_dir(tmp_path):
     svc = svc.replace("seconds: 2", "seconds: 0.05").replace("seconds: 5", "seconds: 2")
     svc = svc.replace("delay_sec: 0.8", "delay_sec: 0.05").replace("step_sec: 0.4", "step_sec: 0.02")
     svc = svc.replace("delay_sec: 0.6", "delay_sec: 0.02")
+    svc = svc.replace("backoff_sec: 0.5", "backoff_sec: 0.01")
     (d / "services.yaml").write_text(svc, encoding="utf-8")
+    st = (d / "settings.yaml").read_text(encoding="utf-8")
+    st = st.replace("  backoff_sec: 1 ", "  backoff_sec: 0.01 ").replace("  enabled: true\n  catch_up", "  enabled: false\n  catch_up")
+    st = st.replace("  auto: true ", "  auto: false ")
+    (d / "settings.yaml").write_text(st, encoding="utf-8")
     return d
 
 

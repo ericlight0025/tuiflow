@@ -6,7 +6,7 @@ home_panel:
   service: oa_tickets
   params: { status: all }
   items_key: items              # Success.data 裡放清單的欄位
-  refresh_sec: 300              # 每 5 分鐘自動更新；0 = 只在啟動與按 r 時
+  # 自動更新秒數在 settings.yaml 的 ticket_panel.refresh_sec
   columns:
     - { key: id, label: 單號, width: 12 }
     - { key: title, label: 主旨, width: 16 }
@@ -114,6 +114,24 @@ items:
         type: service
         service: quick_job
         repeat: 20
+      - key: "7"
+        label: 空服務（排程用）
+        type: service
+        service: noop
+      - key: "8"
+        label: 不穩定任務（自動重試）
+        type: service
+        service: flaky_job
+
+  - key: "7"
+    label: 設定
+    type: view
+    view: settings
+
+  - key: "8"
+    label: 定時批次
+    type: view
+    view: schedule
 
   - key: "9"
     label: 執行歷史

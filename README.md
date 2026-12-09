@@ -33,11 +33,15 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `h` | 執行歷史 |
 | `c` | 取消執行中的任務 |
 | `q` / `Ctrl+Q` | 離開 |
-| `r` | 重新取主畫面工單清單 |
+| `r` | 重新取主畫面工單清單（不管快取） |
+| `s` | 設定頁（所有參數一頁修改，`Ctrl+S` 儲存立即生效） |
+| `p` | 定時批次畫面 |
+| `Ctrl+D` | 切換試跑模式（不真的送出、不寫檔） |
+| `Ctrl+L` | 重新載入 config/*.yaml（也會自動偵測變更） |
 | `F1` `F2` `F5` `Ctrl+T` | 直達鍵（在 `config/keys.yaml` 設定） |
 
 表單：`Enter` 下一欄、最後一欄 `Enter` 或 `Ctrl+S` 送出、`Esc` 取消。
-歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱。
+歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱、`x` 匯出 xlsx/csv（`settings.yaml` 的 `export`）。命令列也可以：`tuiflow export --days 7 --format csv`。
 
 畫面右側是佇列面板（執行中、排隊中、最近結果），底部狀態列顯示目前任務、佇列數與最後結果。
 
@@ -53,9 +57,19 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `d` | 下載文件（`oa_download`）：存到 `settings.yaml` 的 `download_dir/日期/` |
 | `Enter` | 帶單號開「查單號」（`on_select`） |
 
-沒有選取時，動作只對游標所在那一張。處理中的工單前面顯示 `⋯`，全部跑完後會自動重新取清單。
+`/` 可以篩選（關鍵字用空白分隔，每個都要符合），條件會記住；`*` 全選只選篩選後看得到的。沒有選取時，動作只對游標所在那一張。
+
+**快取**：啟動時先顯示上次的清單（灰色、標「快取」），背景再抓新的。`cache_ttl_sec` 秒內自動更新不會重打 API。按動作鍵時如果清單不是剛抓的，會先重抓並比對：已經不在清單的工單直接略過，狀態變了的會列在確認框讓你確認。過流程的服務送出前也會再查一次當下狀態。處理中的工單前面顯示 `⋯`，全部跑完後會自動重新取清單。
 
 這三支服務目前都是 `services/mock/oa.py` 的 mock：「退回」狀態的工單過流程會失敗，成功的會從清單消失。公司版的寫法範本在 `services/examples/`（`OATickets`、`OAApprove`、`OADownload`）。動作在 `menu.yaml` 的 `home_panel.actions` 設定，`params` 可以用 `{欄位}` 取那一列的值。
+
+## 其他功能（參數都在 `settings.yaml`，按 `s` 在設定頁修改）
+
+- **失敗自動重試**：只有可重試的失敗才會重試，包括網路斷線、逾時、`Failure(retryable=True)`。次數和等待時間在 `retry` 設定，第二次之後等待時間加倍。各服務可以在 `services.yaml` 用 `retry:` 個別覆寫。測試工具 › 8「不穩定任務」可以看效果。
+- **試跑**：`Ctrl+D` 全域切換，狀態列會出現黃色「試跑模式」。確認框有「先試跑 (D)」可以單次試跑。服務用 `ctx.dry_run` 判斷要不要跳過有副作用的步驟，mock 服務都已支援。
+- **定時批次**：排程器真的會照時間觸發，`schedule.jobs` 可以設 `at: "08:30"` 加 `days`，或用 `every_min`。目前兩個排程都是觸發空服務（`MockNoop`）。最後執行時間存在 `data/state.json`，重開不會重複觸發；程式沒開而錯過的排程預設略過（`catch_up`）。`p` 畫面可以啟用／停用排程或立即執行一次。
+- **完成通知**：批次結束、多張工單動作結束、排程結束、任何失敗時，呼叫 `notify.service`。目前是 mock，會寫到 `data/notifications.log`。
+- **熱重載**：改 `config/*.yaml` 會自動重載。設定寫錯時保留舊設定，並提示錯在哪裡。
 
 ## 設定檔（`config/`）
 
@@ -64,7 +78,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `menu.yaml` | 選單樹、批次步驟、輸入欄位、主畫面清單（`home_panel`） |
 | `services.yaml` | 有哪些服務、用哪個類別、怎麼認證（在家指向 mock） |
 | `keys.yaml` | 全域鍵與直達鍵 |
-| `settings.yaml` | DB 路徑、log、下載資料夾、瀏覽器 driver 路徑、`tuiflow login` 網址 |
+| `settings.yaml` | 所有可調參數：路徑、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
 
 設定資料夾預設 `./config`，可用環境變數 `TUIFLOW_CONFIG` 指定；服務檔可用 `TUIFLOW_SERVICES` 指定（`run.bat` 偵測到 `services.company.yaml` 會自動用它）。
 
@@ -91,6 +105,10 @@ global:
   quit: [q, ctrl+q]
   back: escape
   refresh: r
+  dry_run: ctrl+d
+  settings: s
+  schedule: p
+  reload: ctrl+l
 shortcuts:
   - { key: f1, run: "1.1", label: 查單號 }   # run = 選單路徑
   - { key: f5, run: "2",   label: 每日例行 }
@@ -133,11 +151,11 @@ tuiflow/
   tasks/           Engine（Facade）、Worker、BatchRunner、EventBus、models
   services/        Service 介面、HttpService、SeleniumService、auth
   storage/         Repository（SQLite WAL）、config_loader
-services/mock/     在家用的 MockEcho、MockSlow、MockFail、OA 工單三支（oa.py）
+services/mock/     在家用的 MockEcho、MockSlow、MockFail、MockFlaky、MockNoop、MockNotify、OA 工單三支（oa.py）
 services/examples/ 公司服務寫法範本
 tests/             引擎、佇列壓力、重啟復原、設定、TUI 操作測試
 ```
 
 ## v1 不做
 
-WAITING 輪詢（狀態已保留）、自動重試、多 Worker、瀏覽器池、定時觸發。見設計文件 v2 路線圖。
+WAITING 輪詢（狀態已保留）、多 Worker、瀏覽器池。見設計文件 v2 路線圖。

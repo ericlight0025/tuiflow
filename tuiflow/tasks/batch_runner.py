@@ -26,7 +26,7 @@ class BatchRunner:
             service_id=step["service"],
             label=f"{batch.label} {index + 1}/{len(batch.steps)} {eng.config.label_of(step['service'])}",
             params=params, menu_key=batch.menu_key, batch_id=batch.id, step_index=index,
-            secret_keys=batch.secret_keys,
+            secret_keys=batch.secret_keys, dry_run=batch.dry_run,
         )
 
     def start(self, batch: Batch) -> Task:

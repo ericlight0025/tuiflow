@@ -22,4 +22,4 @@ class MockFail(Service):
             raise AuthExpired("HTTP 401")
         if mode == "waiting":
             return Waiting(poll_after_sec=60, token={"job": "demo"})
-        return Failure("MockFail 故意失敗", retryable=True)
+        return Failure("MockFail 故意失敗")  # 不可重試的失敗

@@ -72,6 +72,9 @@ class Task:
     result_data: dict | None = None  # Success.data
     reason: str | None = None  # Failure.reason
     secret_keys: tuple[str, ...] = ()  # 這些參數不寫入 DB
+    attempts: int = 0  # 實際執行次數（含重試）
+    dry_run: bool = False  # 試跑：service 應跳過有副作用的步驟
+    group_id: str | None = None  # 同一次操作排入的多個任務（例如多張工單）
 
     @property
     def duration_sec(self) -> float | None:
@@ -97,6 +100,7 @@ class Batch:
     created_at: datetime = field(default_factory=now)
     finished_at: datetime | None = None
     secret_keys: tuple[str, ...] = ()
+    dry_run: bool = False
 
     @property
     def summary(self) -> str:

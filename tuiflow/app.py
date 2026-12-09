@@ -1,14 +1,17 @@
 """Textual App 進入點：接 Engine 事件、註冊 keys.yaml 的快速鍵。"""
 from __future__ import annotations
 
+from pathlib import Path
+
 from textual.app import App
 from textual.message import Message
 from textual.screen import ModalScreen
 
 from tuiflow.controller.menu_controller import MenuController
-from tuiflow.storage.config_loader import AppConfig
+from tuiflow.errors import ConfigError
+from tuiflow.storage.config_loader import AppConfig, load_config
 from tuiflow.tasks.engine import Engine
-from tuiflow.tasks.events import BATCH_UPDATED, TASK_UPDATED
+from tuiflow.tasks.events import BATCH_UPDATED, GROUP_DONE, TASK_UPDATED
 from tuiflow.tasks.models import Batch, RecoveryReport, Task, TaskState
 from tuiflow.views.history_screen import HistoryScreen
 from tuiflow.views.menu_screen import MenuScreen
@@ -28,6 +31,12 @@ class BatchUpdated(Message):
         self.batch = batch
 
 
+class GroupDone(Message):
+    def __init__(self, summary: dict) -> None:
+        super().__init__()
+        self.summary = summary
+
+
 class TuiflowApp(App):
     TITLE = "tuiflow"
     CSS = """
@@ -41,14 +50,25 @@ class TuiflowApp(App):
         self.recovery = recovery
         self.controller = MenuController(self, engine)
         self.last_result: tuple[str, bool] | None = None
+        self.dry_run: bool = bool(config.settings["dry_run"]["default"])
         self.title = config.title
         self.sub_title = "tuiflow"
         self._register_keys()
         # Worker 執行緒 → post_message 是 thread-safe 的
         engine.bus.subscribe(TASK_UPDATED, lambda p: self.post_message(TaskUpdated(p["task"])))
         engine.bus.subscribe(BATCH_UPDATED, lambda p: self.post_message(BatchUpdated(p["batch"])))
+        engine.bus.subscribe(GROUP_DONE, lambda p: self.post_message(GroupDone(p)))
+        self._mtimes = self._config_mtimes()
+
+    def bind(self, keys: str, action: str, **kw) -> None:  # type: ignore[override]
+        self._dyn_keys = getattr(self, "_dyn_keys", [])
+        self._dyn_keys.extend(k.strip() for k in keys.split(","))
+        super().bind(keys, action, **kw)
 
     def _register_keys(self) -> None:
+        for key in getattr(self, "_dyn_keys", []):  # 熱重載：先拿掉舊的動態鍵
+            self._bindings.key_to_bindings.pop(key, None)
+        self._dyn_keys = []
         k = self.config.keys.global_keys
         self.bind(",".join(k["history"]), "history", description="歷史")
         self.bind(",".join(k["cancel"]), "cancel_task", description="取消")
@@ -57,6 +77,10 @@ class TuiflowApp(App):
         self.bind(",".join(k["back"]), "back", description="返回", show=False)
         if self.config.home_panel:
             self.bind(",".join(k["refresh"]), "refresh", description="重新整理")
+        self.bind(",".join(k["dry_run"]), "toggle_dry_run", description="試跑")
+        self.bind(",".join(k["schedule"]), "schedule", description="排程")
+        self.bind(",".join(k["settings"]), "settings", description="設定")
+        self.bind(",".join(k["reload"]), "reload", description="重載設定", show=False)
         for sc in self.config.keys.shortcuts:
             self.bind(sc.key, f"shortcut('{sc.run}')", description=sc.label, show=False)
 
@@ -64,6 +88,9 @@ class TuiflowApp(App):
         self.theme = self.config.settings.get("theme") or "textual-dark"
         self.push_screen(MenuScreen(self.config.menu, [self.config.title]))
         self.engine.start()
+        rl = self.config.settings["reload"]
+        if rl["auto"]:
+            self.set_interval(rl["check_sec"], self._check_config_changed)
         if self.recovery and self.recovery.message:
             self.last_result = (self.recovery.message, self.recovery.interrupted == 0)
             self.notify(self.recovery.message, severity="warning", timeout=8)
@@ -91,6 +118,15 @@ class TuiflowApp(App):
             text = f"{t.label}：{t.message or '完成'}" if ok else f"{t.label} {state_label(t.state)}：{t.reason}"
             self.last_result = (text, ok)
             self.notify(text, severity="information" if ok else "error", timeout=4 if ok else 8)
+        self._after_update()
+
+    def on_group_done(self, msg: GroupDone) -> None:
+        g = msg.summary
+        if g["total"] > 1 or g["source"] == "schedule":
+            ok = g["failed"] == 0
+            text = f"{g['label']}：成功 {g['done']}、失敗 {g['failed']}" + (f"、取消 {g['cancelled']}" if g["cancelled"] else "")
+            self.last_result = (text, ok)
+            self.notify(text, title="完成", severity="information" if ok else "warning", timeout=6)
         self._after_update()
 
     def on_batch_updated(self, msg: BatchUpdated) -> None:
@@ -126,10 +162,72 @@ class TuiflowApp(App):
         else:
             self.notify("目前沒有執行中的任務")
 
+    # ---------- 設定 / 熱重載 ----------
+
+    def _config_mtimes(self) -> dict[str, float]:
+        d = Path(self.config.settings["_config_dir"])
+        return {p.name: p.stat().st_mtime for p in d.glob("*.yaml")}
+
+    def _check_config_changed(self) -> None:
+        now = self._config_mtimes()
+        if now != self._mtimes:
+            self._mtimes = now
+            self.reload_config(reason="偵測到設定檔變更")
+
+    def reload_config(self, reason: str = "") -> bool:
+        try:
+            new = load_config(Path(self.config.settings["_config_dir"]))
+        except ConfigError as e:
+            self.notify(f"設定有錯，沿用舊設定：{e}", severity="error", timeout=12)
+            return False
+        self.config = new
+        self.engine.apply_config(new)
+        self.title = new.title
+        self.theme = new.settings.get("theme") or "textual-dark"
+        self._register_keys()
+        # 回主選單並用新選單重建
+        while len(self.screen_stack) > 2:
+            self.pop_screen()
+        self.switch_screen(MenuScreen(new.menu, [new.title]))
+        self._mtimes = self._config_mtimes()
+        self.notify(f"已重新載入設定{'（' + reason + '）' if reason else ''}", timeout=3)
+        return True
+
+    def save_settings(self, changes: dict, job_changes: dict | None = None) -> bool:
+        """寫回 settings.yaml 並重載；重載失敗就還原檔案。"""
+        from tuiflow.storage.settings_writer import update_settings
+
+        path = Path(self.config.settings["_config_dir"]) / "settings.yaml"
+        backup = update_settings(path, changes, job_changes)
+        if self.reload_config("設定頁儲存"):
+            return True
+        path.write_text(backup, encoding="utf-8")
+        self._mtimes = self._config_mtimes()
+        return False
+
+    def action_reload(self) -> None:
+        self.reload_config("手動")
+
+    def action_settings(self) -> None:
+        from tuiflow.views.settings_screen import SettingsScreen
+        if not self._modal_open() and not isinstance(self.screen, SettingsScreen):
+            self.push_screen(SettingsScreen())
+
+    def action_schedule(self) -> None:
+        from tuiflow.views.schedule_screen import ScheduleScreen
+        if not self._modal_open() and not isinstance(self.screen, ScheduleScreen):
+            self.push_screen(ScheduleScreen())
+
+    def action_toggle_dry_run(self) -> None:
+        self.dry_run = not self.dry_run
+        self.notify("已切換到試跑模式：之後排入的任務都不會真的送出" if self.dry_run else "已關閉試跑模式",
+                    severity="warning" if self.dry_run else "information")
+        self.refresh_status()
+
     def action_refresh(self) -> None:
         for screen in self.screen_stack:
             for p in screen.query(TicketPanel):
-                p.load()
+                p.load(force=True)
 
     def action_home(self) -> None:
         if self._modal_open():

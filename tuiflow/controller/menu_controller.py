@@ -18,13 +18,13 @@ class MenuController:
         self.engine = engine
 
     def activate(self, item: MenuItem, crumbs: list[str]) -> None:
-        from tuiflow.views.history_screen import HistoryScreen
         from tuiflow.views.menu_screen import MenuScreen
 
         if item.type == "submenu":
             self.app.push_screen(MenuScreen(item.items, [*crumbs, item.label]))
         elif item.type == "view":
-            self.app.push_screen(HistoryScreen())
+            {"history": self.app.action_history, "schedule": self.app.action_schedule,
+             "settings": self.app.action_settings}[item.view]()
         else:
             self.start(item)
 
@@ -46,15 +46,20 @@ class MenuController:
         if item.confirm:
             steps = "、".join(self.engine.config.label_of(s["service"]) for s in item.steps)
             msg = f"確定執行「{item.label}」？" + (f"\n\n步驟：{steps}" if steps else "")
-            self.app.push_screen(ConfirmScreen(msg), lambda ok: ok and self.submit(item, params))
+            self.app.push_screen(ConfirmScreen(msg, allow_dry=True, dry_mode=self.app.dry_run),
+                                 lambda r: r and self.submit(item, params, dry=r == "dry"))
         else:
             self.submit(item, params)
 
-    def submit(self, item: MenuItem, params: dict) -> None:
+    def submit(self, item: MenuItem, params: dict, dry: bool = False) -> None:
+        dry = dry or self.app.dry_run
         try:
             n = item.repeat if item.type == "service" else 1
-            for i in range(n):
-                self.engine.submit(item, params, f"{item.label} #{i + 1}" if n > 1 else None)
+            if n > 1:
+                self.engine.submit_group(item, [dict(params)] * n, [f"{item.label} #{i + 1}" for i in range(n)],
+                                         dry_run=dry)
+            else:
+                self.engine.submit(item, params, dry_run=dry)
         except BatchAlreadyRunning as e:
             self.app.notify(str(e), severity="warning")
             return
@@ -66,18 +71,20 @@ class MenuController:
         self.app.refresh_status()
 
     def run_action(self, action: MenuItem, rows: list[dict], id_key: str,
-                   on_submitted: Callable[[list[str]], None] | None = None) -> None:
+                   on_submitted: Callable[[list[str]], None] | None = None, notes: list[str] | None = None) -> None:
         """主畫面清單動作：每一列排一個任務（列資料當參數，action.params 可用 {欄位}）。"""
         ids = [str(r.get(id_key, "")) for r in rows]
 
-        def go(ok: bool = True) -> None:
-            if not ok:
+        def go(result: bool | str = True) -> None:
+            if not result:
                 return
+            dry = result == "dry" or self.app.dry_run
             task_ids = []
             try:
-                for r, rid in zip(rows, ids):
-                    t = self.engine.submit(action, dict(r), f"{action.label} {rid}")
-                    task_ids.append(t.id)
+                _, tasks = self.engine.submit_group(action, [dict(r) for r in rows],
+                                                    [f"{action.label} {rid}" for rid in ids], dry_run=dry,
+                                                    label=f"{action.label} ×{len(rows)}", source="ticket")
+                task_ids = [t.id for t in tasks]
             except (TuiflowError, KeyError) as e:
                 self.app.notify(f"{action.label} 排入失敗：{e}", severity="error")
             if task_ids:
@@ -86,10 +93,13 @@ class MenuController:
                 if on_submitted:
                     on_submitted(task_ids)
 
-        if action.confirm:
+        if action.confirm or notes:  # 狀態有變動時一定讓你確認
             from tuiflow.views.confirm_screen import ConfirmScreen
             preview = "、".join(ids[:5]) + (f" … 共 {len(ids)} 張" if len(ids) > 5 else "")
-            self.app.push_screen(ConfirmScreen(f"確定對 {len(ids)} 張執行「{action.label}」？\n\n{preview}"), go)
+            changed = ("\n\n與畫面上的資料不同（已用 OA 最新狀態）：\n" + "\n".join(f"・{n}" for n in notes[:8])
+                       + (f"\n… 還有 {len(notes) - 8} 筆" if len(notes) > 8 else "")) if notes else ""
+            self.app.push_screen(ConfirmScreen(f"確定對 {len(ids)} 張執行「{action.label}」？\n\n{preview}{changed}",
+                                               allow_dry=True, dry_mode=self.app.dry_run), go)
         else:
             go()
 

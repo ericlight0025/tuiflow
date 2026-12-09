@@ -81,10 +81,30 @@ def cmd_login() -> None:
         drv.quit()
 
 
+def cmd_export(days: int, fmt: str | None, only_failed: bool) -> None:
+    from datetime import datetime, timedelta
+
+    from tuiflow.storage.export import export_history
+    from tuiflow.storage.repository import Repository
+
+    c = load_or_exit()
+    repo = Repository(c.resolve_path(c.settings["db_path"]))
+    since = datetime.now() - timedelta(days=days)
+    rows = [r for r in repo.list_history(100000, only_failed) if r.created_at >= since]
+    path = export_history(rows, repo.batch_steps, c.settings["export"]["dir"], fmt or c.settings["export"]["format"])
+    print(f"已匯出 {len(rows)} 筆：{path}")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="tuiflow")
-    p.add_argument("command", nargs="?", default="run", choices=["run", "check", "login"])
+    p.add_argument("command", nargs="?", default="run", choices=["run", "check", "login", "export"])
+    p.add_argument("--days", type=int, default=30, help="export：最近幾天（預設 30）")
+    p.add_argument("--format", choices=["xlsx", "csv"], help="export：檔案格式（預設看 settings.yaml）")
+    p.add_argument("--failed", action="store_true", help="export：只匯出失敗")
     args = p.parse_args(argv)
+    if args.command == "export":
+        cmd_export(args.days, args.format, args.failed)
+        return
     {"run": cmd_run, "check": cmd_check, "login": cmd_login}[args.command]()
 
 

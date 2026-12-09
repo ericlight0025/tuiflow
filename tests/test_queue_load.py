@@ -16,7 +16,7 @@ def test_twenty_tasks_and_batches(engine, config):
     def on_task(p):
         t = p["task"]
         with lock:
-            if t.state == TaskState.RUNNING:
+            if t.state == TaskState.RUNNING and t.id not in running_now:
                 running_now.append(t.id)
                 order.append(t.id)
                 max_parallel[0] = max(max_parallel[0], len(running_now))

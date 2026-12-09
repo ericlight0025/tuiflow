@@ -33,6 +33,9 @@ class StatusBar(Static):
         eng = app.engine
         self._tick = (getattr(self, "_tick", 0) + 1) % len(SPIN)
         t = Text()
+        if app.dry_run:
+            t.append(" 試跑模式 ", "bold black on yellow")
+            t.append(" ")
         cur = eng.current
         if cur:
             el = (datetime.now() - cur.started_at).total_seconds() if cur.started_at else 0

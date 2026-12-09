@@ -16,6 +16,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("tuiflow.worker")
 
+try:
+    import httpx
+
+    RETRYABLE_ERRORS: tuple[type[BaseException], ...] = (ConnectionError, TimeoutError, httpx.TransportError)
+except ImportError:  # pragma: no cover
+    RETRYABLE_ERRORS = (ConnectionError, TimeoutError)
+
 
 class TaskLogAdapter(logging.LoggerAdapter):
     def process(self, msg, kwargs):
@@ -65,7 +72,10 @@ class Worker:
             self._finish(task, TaskState.CANCELLED, Failure("cancelled"))
             return
 
-        sdef = eng.config.services[task.service_id]
+        sdef = eng.config.services.get(task.service_id)
+        if sdef is None:  # 熱重載後服務被移除
+            self._finish(task, TaskState.FAILED, Failure(f"service {task.service_id} 已不存在於設定"))
+            return
         cancel = threading.Event()
         self.current, self.current_cancel = task, cancel
         task.state, task.started_at = TaskState.RUNNING, now()
@@ -76,21 +86,32 @@ class Worker:
         if task.batch_id and task.step_index:
             prev = eng.repo.step_success(task.batch_id, task.step_index - 1)
         ctx = eng.make_ctx(task, cancel, prev)
-        ctx.log.info("start %s params=%s", task.service_id,
+        retry = sdef.config.get("retry") or eng.config.settings.get("retry") or {}
+        max_attempts = 1 + int(retry.get("times", 0))
+        backoff = float(retry.get("backoff_sec", 1))
+        ctx.log.info("start %s%s params=%s", task.service_id, " (dry-run)" if task.dry_run else "",
                      {k: v for k, v in task.params.items() if k not in task.secret_keys})
         try:
-            result: Result = sdef.instance.run(task, ctx)
-            if not isinstance(result, (Success, Failure, Waiting)):
-                result = Failure(f"service 回傳了不支援的型別：{type(result).__name__}")
-        except AuthExpired as e:
-            ctx.log.warning("auth expired: %s", e)
-            result = Failure(f"登入已失效，請先在瀏覽器重新登入（{e}）")
-        except Exception as e:
-            ctx.log.exception("service raised")
-            tb = traceback.format_exc(limit=5)
-            result = Failure(f"{type(e).__name__}: {e}", detail=tb[-2000:])
+            while True:
+                task.attempts += 1
+                ctx.attempt = task.attempts
+                result = self._call(sdef, task, ctx)
+                if (isinstance(result, Failure) and result.retryable and task.attempts < max_attempts
+                        and not cancel.is_set()):
+                    wait = backoff * (2 ** (task.attempts - 1))
+                    ctx.log.warning("attempt %d failed: %s; retry in %.1fs", task.attempts, result.reason, wait)
+                    task.message = f"第 {task.attempts} 次失敗，{wait:g} 秒後重試：{result.reason}"
+                    eng.repo.save_task(task)
+                    eng.bus.publish(TASK_UPDATED, {"task": task})
+                    if cancel.wait(wait):
+                        result = Failure("cancelled")
+                        break
+                    continue
+                break
         finally:
             self.current, self.current_cancel = None, None
+        if isinstance(result, Failure) and task.attempts > 1 and result.reason != "cancelled":
+            result = Failure(f"{result.reason}（已試 {task.attempts} 次）", result.retryable, result.detail)
 
         if isinstance(result, Success):
             state = TaskState.DONE
@@ -104,6 +125,23 @@ class Worker:
                      result.reason if isinstance(result, Failure) else result.message)
         self._finish(task, state, result)
 
+    @staticmethod
+    def _call(sdef, task: Task, ctx) -> Result:
+        try:
+            result = sdef.instance.run(task, ctx)
+            if not isinstance(result, (Success, Failure, Waiting)):
+                result = Failure(f"service 回傳了不支援的型別：{type(result).__name__}")
+            return result
+        except AuthExpired as e:
+            ctx.log.warning("auth expired: %s", e)
+            return Failure(f"登入已失效，請先在瀏覽器重新登入（{e}）")
+        except RETRYABLE_ERRORS as e:  # 網路斷線、逾時：可以重試
+            ctx.log.warning("transient error: %s", e)
+            return Failure(f"{type(e).__name__}: {e}", retryable=True, detail=traceback.format_exc(limit=5)[-2000:])
+        except Exception as e:
+            ctx.log.exception("service raised")
+            return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+
     def _finish(self, task: Task, state: TaskState, result: Result) -> None:
         eng = self.engine
         task.state, task.finished_at = state, now()
@@ -111,7 +149,9 @@ class Worker:
             task.result_data, task.message = dict(result.data), result.message
         elif isinstance(result, Failure):
             task.reason = result.reason
+            task.message = None
         eng.repo.save_task(task)
         eng.bus.publish(TASK_UPDATED, {"task": task, "result": result})
         if task.batch_id:
             eng.batch_runner.on_step_finished(task, result)
+        eng.task_finished(task)
