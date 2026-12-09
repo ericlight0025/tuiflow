@@ -95,9 +95,23 @@ def cmd_export(days: int, fmt: str | None, only_failed: bool) -> None:
     print(f"已匯出 {len(rows)} 筆：{path}")
 
 
+def cmd_window() -> None:
+    """run.bat 預設走這裡：開專用 Windows Terminal 視窗；不行就在目前視窗執行。"""
+    from tuiflow.launcher import launch
+
+    c = load_or_exit()
+    opts = c.settings["window"]
+    if opts["enabled"]:
+        why = launch(c.root_dir.parent, opts)
+        if why is None:
+            return
+        print(f"（{why}，改在目前視窗執行）")
+    cmd_run()
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="tuiflow")
-    p.add_argument("command", nargs="?", default="run", choices=["run", "check", "login", "export"])
+    p.add_argument("command", nargs="?", default="run", choices=["run", "window", "check", "login", "export"])
     p.add_argument("--days", type=int, default=30, help="export：最近幾天（預設 30）")
     p.add_argument("--format", choices=["xlsx", "csv"], help="export：檔案格式（預設看 settings.yaml）")
     p.add_argument("--failed", action="store_true", help="export：只匯出失敗")
@@ -105,7 +119,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "export":
         cmd_export(args.days, args.format, args.failed)
         return
-    {"run": cmd_run, "check": cmd_check, "login": cmd_login}[args.command]()
+    {"run": cmd_run, "window": cmd_window, "check": cmd_check, "login": cmd_login}[args.command]()
 
 
 if __name__ == "__main__":

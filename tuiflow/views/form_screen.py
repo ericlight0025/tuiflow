@@ -13,6 +13,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static
 
 from tuiflow.storage.config_loader import Field, MenuItem
+from tuiflow.views.dialog import apply_dialog_size
 
 
 def validate(fields: list[Field], values: dict[str, str]) -> tuple[dict, dict[str, str]]:
@@ -54,15 +55,12 @@ class FormScreen(ModalScreen[dict | None]):
     ]
     DEFAULT_CSS = """
     FormScreen { align: center middle; }
-    FormScreen #dialog {
-        width: 64; height: auto; max-height: 90%;
-        border: thick $primary; background: $surface; padding: 1 2;
-    }
+    FormScreen #dialog { border: thick $primary; background: $surface; padding: 1 2; }
     FormScreen #title { text-style: bold; color: $accent; margin-bottom: 1; }
     FormScreen .field-label { margin-top: 1; }
     FormScreen .req { color: $error; }
     FormScreen .err { color: $error; height: auto; }
-    FormScreen #fields { height: auto; max-height: 24; }
+    FormScreen #fields { height: 1fr; }
     FormScreen #buttons { height: auto; margin-top: 1; align-horizontal: right; }
     FormScreen Button { margin-left: 2; }
     FormScreen #help { color: $text-muted; margin-top: 1; }
@@ -95,6 +93,7 @@ class FormScreen(ModalScreen[dict | None]):
                 yield Button("執行", id="ok", variant="primary")
 
     def on_mount(self) -> None:
+        apply_dialog_size(self, 50, 12 + 3 * min(len(self.item.fields), 2))
         if self.item.fields:
             self.query_one(f"#f_{self.item.fields[0].name}").focus()
 

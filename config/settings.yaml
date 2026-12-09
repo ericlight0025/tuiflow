@@ -8,6 +8,21 @@ log_level: INFO            # DEBUG / INFO / WARNING / ERROR
 theme: textual-dark        # textual-dark / textual-light / nord / gruvbox / tokyo-night / monokai / dracula
 download_dir: data/downloads   # 下載文件存放處（會再依日期分資料夾）
 
+# ---------- 程式視窗（Windows Terminal） ----------
+# run.bat 會開一個專用視窗：置中、長寬占螢幕百分比、用下面的字型。
+# 字體大小是終端機的設定；第一次改完若沒生效，關掉所有 Windows Terminal 視窗再開一次。
+window:
+  enabled: true            # false = 直接在目前的命令列視窗執行
+  width_pct: 33
+  height_pct: 33
+  font_size: 16            # 字體大小（pt）
+  font_face: Cascadia Mono # 中文會自動改用系統字型顯示
+
+# ---------- 彈出視窗（表單、確認框、詳情） ----------
+dialog:
+  width_pct: 33            # 寬度占畫面百分比（置中）
+  height_pct: 33           # 高度占畫面百分比；內容放不下會出現捲軸
+
 # ---------- 瀏覽器（Selenium） ----------
 browser_driver_path: null  # 公司若封鎖 Selenium Manager 下載 driver，在這裡指定 msedgedriver.exe 路徑
 login_url: https://www.bing.com   # tuiflow login 開啟的網址

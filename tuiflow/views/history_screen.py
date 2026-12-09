@@ -176,7 +176,7 @@ class DetailScreen(ModalScreen[None]):
                 Binding("r", "rerun", "重跑")]
     DEFAULT_CSS = """
     DetailScreen { align: center middle; }
-    DetailScreen #dialog { width: 90%; max-width: 100; height: 80%; border: thick $primary; background: $surface; padding: 1 2; }
+    DetailScreen #dialog { border: thick $primary; background: $surface; padding: 1 2; }
     """
 
     def __init__(self, task: Task) -> None:
@@ -212,6 +212,10 @@ class DetailScreen(ModalScreen[None]):
             with VerticalScroll():
                 yield Static(body)
             yield Static(Text("Esc 關閉 · r 重跑", "dim"))
+
+    def on_mount(self) -> None:
+        from tuiflow.views.dialog import apply_dialog_size
+        apply_dialog_size(self, 56, 14)
 
     def action_close(self) -> None:
         self.dismiss(None)

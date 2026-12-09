@@ -184,3 +184,27 @@ async def test_history_export_key(app, config):
         path = app.screen.last_export
         assert path.exists() and path.suffix == ".xlsx"
         assert Path(config.settings["export"]["dir"]) == path.parent
+
+
+async def test_small_window_layout(app):
+    from tuiflow.views.status_bar import QueuePanel
+    async with app.run_test(size=(62, 20)) as pilot:
+        scr = app.screen
+        assert scr.has_class("-narrow") and scr.has_class("-short")
+        assert not scr.query_one(QueuePanel).display
+        await pilot.press("1", "1")  # 小視窗也能開表單
+        from tuiflow.views.form_screen import FormScreen
+        assert isinstance(app.screen, FormScreen)
+
+
+def test_window_geometry_and_fragment(tmp_path, monkeypatch):
+    import json
+    from tuiflow import launcher
+    cols, rows, x, y = launcher.geometry(1920, 1080, 33, 33, 12)
+    assert 60 <= cols <= 90 and rows >= 20 and x > 0 and y > 0
+    assert launcher.geometry(1920, 1080, 33, 33, 30)[:2] == (60, 20)  # 最小值
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    p, changed = launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)
+    assert changed and json.loads(p.read_text(encoding="utf-8"))["profiles"][0]["font"]["size"] == 18
+    assert launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)[1] is False
+    assert launcher.launch(tmp_path, {}) in ("不是 Windows", "找不到 Windows Terminal（wt.exe）")

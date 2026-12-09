@@ -3,7 +3,9 @@ from __future__ import annotations
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
+
+from tuiflow.views.dialog import apply_dialog_size
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static
 
@@ -20,7 +22,8 @@ class ConfirmScreen(ModalScreen[bool | str]):
     ]
     DEFAULT_CSS = """
     ConfirmScreen { align: center middle; }
-    ConfirmScreen #dialog { width: 56; height: auto; border: thick $warning; background: $surface; padding: 1 2; }
+    ConfirmScreen #dialog { border: thick $warning; background: $surface; padding: 1 2; }
+    ConfirmScreen #msg { height: 1fr; }
     ConfirmScreen #buttons { height: auto; margin-top: 1; align-horizontal: right; }
     ConfirmScreen Button { margin-left: 2; }
     """
@@ -33,7 +36,8 @@ class ConfirmScreen(ModalScreen[bool | str]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(Text(self.message))
+            with VerticalScroll(id="msg"):
+                yield Static(Text(self.message))
             if self.dry_mode:
                 yield Static(Text("目前是試跑模式：不會真的送出", "bold yellow"))
             with Horizontal(id="buttons"):
@@ -43,6 +47,7 @@ class ConfirmScreen(ModalScreen[bool | str]):
                 yield Button("試跑 (Y)" if self.dry_mode else "是 (Y)", id="yes", variant="warning")
 
     def on_mount(self) -> None:
+        apply_dialog_size(self, 48, 11)
         self.query_one("#yes", Button).focus()
 
     def action_yes(self) -> None:

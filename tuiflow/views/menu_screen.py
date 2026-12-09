@@ -27,6 +27,12 @@ class MenuScreen(Screen):
     MenuScreen #left { width: 1fr; padding: 1 2; }
     MenuScreen #menu { height: auto; max-height: 100%; border: round $primary; padding: 0 1; }
     MenuScreen #hint { color: $text-muted; margin-top: 1; }
+    MenuScreen.-narrow QueuePanel { display: none; }
+    MenuScreen.-narrow #left { padding: 0 1; }
+    MenuScreen.-short #hint { display: none; }
+    MenuScreen.-short #crumbs { display: none; }
+    MenuScreen.-short TicketPanel #tp-hint { display: none; }
+    MenuScreen.-short TicketPanel { margin-top: 0; }
     """
 
     def __init__(self, items: list[MenuItem], crumbs: list[str]) -> None:
@@ -57,6 +63,15 @@ class MenuScreen(Screen):
 
     def on_mount(self) -> None:
         self.query_one("#menu", OptionList).focus()
+        self._layout(self.app.size.width, self.app.size.height)
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._layout(event.size.width, event.size.height)
+
+    def _layout(self, w: int, h: int) -> None:
+        """小視窗（例如螢幕 1/3、大字體）：收起右側面板與提示文字，佇列狀態看底部狀態列。"""
+        self.set_class(w < 100, "-narrow")
+        self.set_class(h < 30, "-short")
 
     def _option(self, item: MenuItem) -> Option:
         t = Text()
