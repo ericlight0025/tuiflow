@@ -38,6 +38,8 @@ class Engine:
         self.batch_params: dict[str, dict] = {}
         self.batch_secret_keys: dict[str, tuple[str, ...]] = {}
         self._lock = threading.Lock()
+        # 全域試跑開關：所有提交路徑（選單、OA 多選、排程、立即執行、重跑）都在 submit 時套用並固定在任務上
+        self.dry_run: bool = bool(config.settings.get("dry_run", {}).get("default", False))
         self.groups: dict[str, dict] = {}  # group_id → {label, ids, source, dry_run}
         self.batch_source: dict[str, str] = {}  # batch_id → schedule 等來源（通知用）
         from tuiflow.tasks.notifier import Notifier
@@ -61,27 +63,56 @@ class Engine:
         self.config = config
 
     def recover(self) -> RecoveryReport:
-        """啟動時呼叫一次（在 start 前後皆可）。"""
+        """啟動時呼叫一次（在 start 前後皆可）。呼叫前要先取得 InstanceLock。"""
         report = self.repo.recover_on_startup()
         for t in report.requeued:
+            missing = self._missing_secrets(t)
+            if missing:  # 秘密值只在記憶體，重啟後沒了：不能跑，標明要從歷史補填
+                self.worker._finish(t, TaskState.FAILED, Failure(
+                    f"需重新輸入：{'、'.join(missing)}（秘密欄位不保存，重啟後已清除）。請在歷史按 r 補填後執行"))
+                report.need_input += 1
+                continue
             self.worker.put(t)
         if report.interrupted or report.requeued:
             log.info(report.message)
         return report
 
+    def _missing_secrets(self, t: Task) -> list[str]:
+        item = self.config.find_item(t.menu_key) if t.menu_key else None
+        if item is None:
+            return []
+        if t.batch_id and t.batch_id in self.batch_params:
+            return []
+        return [f.label for f in item.fields if f.secret and f.required and not t.params.get(f.name)]
+
     # ---------- 送出 ----------
 
+    def effective_dry_run(self, dry_run: bool | None) -> bool:
+        """單次指定試跑，或全域試跑開著，都算試跑。結果在排入時固定在任務上。"""
+        return bool(dry_run) or self.dry_run
+
+    def _build_task(self, item: MenuItem, params: dict, label: str | None, dry_run: bool,
+                    group_id: str | None, raw: bool) -> Task:
+        params = dict(params)
+        fixed = {} if raw else render(item.params, params)
+        return Task(service_id=item.service, label=(DRY_PREFIX if dry_run else "") + (label or item.label),
+                    params={**params, **fixed}, menu_key=item.path, secret_keys=item.secret_keys,
+                    dry_run=dry_run, group_id=group_id)
+
+    def _enqueue(self, task: Task) -> None:
+        self.repo.save_task(task)
+        self.bus.publish(TASK_UPDATED, {"task": task})
+        self.worker.put(task)
+
     def submit(self, item: MenuItem, params: dict | None = None, label: str | None = None,
-               dry_run: bool = False, group_id: str | None = None) -> Task | Batch:
+               dry_run: bool | None = None, group_id: str | None = None, *, raw: bool = False) -> Task | Batch:
+        """raw=True：params 已是最終值（歷史重跑用），不再用 item.params 代換。"""
         params = dict(params or {})
+        dry_run = self.effective_dry_run(dry_run)
         prefix = DRY_PREFIX if dry_run else ""
         if item.type == "service":
-            fixed = render(item.params, params)
-            task = Task(service_id=item.service, label=prefix + (label or item.label), params={**params, **fixed},
-                        menu_key=item.path, secret_keys=item.secret_keys, dry_run=dry_run, group_id=group_id)
-            self.repo.save_task(task)
-            self.bus.publish(TASK_UPDATED, {"task": task})
-            self.worker.put(task)
+            task = self._build_task(item, params, label, dry_run, group_id, raw)
+            self._enqueue(task)
             return task
         if item.type == "batch":
             with self._lock:  # 擋同一批次重複觸發
@@ -98,18 +129,28 @@ class Engine:
             return batch
         raise TuiflowError(f"{item.type} 不能送出執行")
 
-    def submit_group(self, item: MenuItem, rows: list[dict], labels: list[str], *, dry_run: bool = False,
+    def submit_group(self, item: MenuItem, rows: list[dict], labels: list[str], *, dry_run: bool | None = None,
                      label: str | None = None, source: str = "manual") -> tuple[str, list[Task]]:
-        """一次排入多個同類任務（例如多張工單）；全部結束時發 GROUP_DONE。"""
+        """一次排入多個同類任務（例如多張工單）；全部結束時發 GROUP_DONE 一次。
+
+        先代換、驗證全部參數並登記完整群組，最後才交給 Worker：第一筆就算瞬間完成，也看得到全部成員。
+        """
+        if item.type != "service":
+            raise TuiflowError(f"{item.type} 不能多筆送出")
+        dry_run = self.effective_dry_run(dry_run)
         gid = new_id()
-        tasks: list[Task] = []
+        tasks = [self._build_task(item, row, lb, dry_run, gid, False) for row, lb in zip(rows, labels)]
+        if not tasks:
+            return gid, []
         with self._lock:
-            self.groups[gid] = {"label": (DRY_PREFIX if dry_run else "") + (label or item.label), "ids": [],
-                                "source": source, "dry_run": dry_run, "item": item.path}
-        for row, lb in zip(rows, labels):
-            t = self.submit(item, row, lb, dry_run=dry_run, group_id=gid)
-            tasks.append(t)  # type: ignore[arg-type]
-            self.groups[gid]["ids"].append(t.id)
+            self.groups[gid] = {"label": (DRY_PREFIX if dry_run else "") + (label or item.label),
+                                "ids": [t.id for t in tasks], "source": source, "dry_run": dry_run,
+                                "item": item.path}
+        for t in tasks:
+            self.repo.save_task(t)
+        for t in tasks:
+            self.bus.publish(TASK_UPDATED, {"task": t})
+            self.worker.put(t)
         return gid, tasks
 
     def task_finished(self, task: Task) -> None:
@@ -135,18 +176,22 @@ class Engine:
         self.bus.publish(GROUP_DONE, summary)
 
     def cancel(self, task_id: str | None = None) -> bool:
-        """預設取消目前執行中的任務；指定 id 時也可取消還在排隊的任務。"""
-        cur = self.worker.current
-        if task_id is None or (cur and cur.id == task_id):
-            if cur and self.worker.current_cancel:
-                self.worker.current_cancel.set()
-                return True
-            return False
-        t = self.repo.get_task(task_id)
-        if t and t.state == TaskState.PENDING:
-            self.cancelled_pending.add(task_id)
-            return True
-        return False
+        """預設取消目前執行中的任務；指定 id 時也可取消還在排隊的任務（立即寫入 CANCELLED）。"""
+        with self.worker.claim_lock:  # 和 Worker 領取任務互斥
+            cur = self.worker.current
+            if task_id is None or (cur and cur.id == task_id):
+                if cur and self.worker.current_cancel:
+                    self.worker.current_cancel.set()
+                    return True
+                return False
+            if task_id in self.cancelled_pending:
+                return False
+            queued = next((t for t in self.pending() if t.id == task_id), None)
+            if queued is None:
+                return False
+            self.cancelled_pending.add(task_id)  # Worker 之後拿到會直接丟掉
+        self.worker._finish(queued, TaskState.CANCELLED, Failure("cancelled"))
+        return True
 
     # ---------- 唯讀呼叫（主畫面清單用） ----------
 
@@ -156,6 +201,7 @@ class Engine:
             config=sdef.config, auth=self.config.auth[sdef.auth_name or "none"],
             log=TaskLogAdapter(logging.getLogger(f"tuiflow.service.{task.service_id}"), {"task_id": task.id}),
             cancel=cancel or threading.Event(), prev=prev, settings=self.config.settings, dry_run=task.dry_run,
+            idempotency_key=task.id,
         )
 
     def fetch(self, service_id: str, params: dict | None = None) -> Result:

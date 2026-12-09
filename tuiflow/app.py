@@ -43,6 +43,15 @@ class TuiflowApp(App):
     Screen { background: $background; }
     """
 
+    @property
+    def dry_run(self) -> bool:
+        """試跑開關放在 Engine，所有提交路徑（含排程）一致。"""
+        return self.engine.dry_run
+
+    @dry_run.setter
+    def dry_run(self, value: bool) -> None:
+        self.engine.dry_run = bool(value)
+
     def __init__(self, config: AppConfig, engine: Engine, recovery: RecoveryReport | None = None) -> None:
         super().__init__()
         self.config = config
@@ -50,7 +59,6 @@ class TuiflowApp(App):
         self.recovery = recovery
         self.controller = MenuController(self, engine)
         self.last_result: tuple[str, bool] | None = None
-        self.dry_run: bool = bool(config.settings["dry_run"]["default"])
         self.title = config.title
         self.sub_title = "tuiflow"
         self._register_keys()

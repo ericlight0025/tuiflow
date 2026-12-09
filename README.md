@@ -143,7 +143,10 @@ class MyService(Service):
 
 - 同步撰寫即可，在 Worker 執行緒中跑；拋出的例外會被接住變成失敗紀錄。
 - API 類繼承 `HttpService`（`self.client(ctx)` 已套 auth），網頁類繼承 `SeleniumService`（實作 `run_browser`，driver 會自動關）。範本在 `services/examples/`。
-- `services/company/` 已在 `.gitignore`，公司程式碼只放公司電腦。
+- `services/company/` 已在 `.gitignore`，公司程式碼只放公司電腦，也不會打進 wheel。
+- 有副作用的服務一定要看 `ctx.dry_run`：試跑時做完檢查就回 Success，不按送出、不寫檔。
+- **寫入類服務**（簽核、送單）在 `services.yaml` 設 `write: true`：預設只送一次，不套用全域重試。送出前要再讀一次並核對單號、狀態、流程節點，不符或讀不到就回 Failure。送出後逾時，框架會呼叫服務的 `check_outcome(task, ctx)` 唯讀查明：`"written"` 視為成功、`"not_written"` 才重送、`None` 記為「送出結果待確認」。服務端支援冪等鍵（`ctx.idempotency_key`）時可加 `idempotent: true`。
+- 同一個資料庫只能開一個 tuiflow（`<db>.lock` 檔案鎖），第二個會提示後退出。
 
 ## 到公司
 

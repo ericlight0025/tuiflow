@@ -43,6 +43,8 @@ services:
     class: services.mock.oa:MockOAApprove
     label: 自動過流程
     step_sec: 0.4
+    write: true          # 寫入類：預設只送一次；逾時先唯讀查明（check_outcome），確認沒寫入才重送
+    # idempotent: true   # 服務端支援冪等鍵（ctx.idempotency_key）時才打開
   oa_download:
     class: services.mock.oa:MockOADownload
     label: 下載文件

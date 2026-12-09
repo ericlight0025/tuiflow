@@ -10,7 +10,7 @@ services.company.yaml:
 from urllib.parse import quote
 
 from tuiflow.errors import AuthExpired
-from tuiflow.services import Success
+from tuiflow.services import Failure, Success
 from tuiflow.services.selenium_base import SeleniumService
 
 
@@ -29,16 +29,39 @@ class ExportReport(SeleniumService):
         date_box.send_keys(task.params["date"])
         if ctx.cancelled():
             return self.cancelled_result()
+        if ctx.dry_run:  # 試跑：不按匯出、不產檔
+            return Success(data={"date": task.params["date"], "result": "dry-run"}, message="（試跑）會匯出日報")
         driver.find_element(By.ID, "export").click()
         wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".export-done")))
         return Success(data={"date": task.params["date"]}, message="日報已匯出")
 
 
+VERIFY_KEYS = ("id", "status", "node")
+
+
 class OAApprove(SeleniumService):
     """範本：工單自動過流程（home_panel 動作 a）。目前實際使用 services.mock.oa:MockOAApprove。
 
-    params 有 ticket_id 及該列其他欄位。
+    params：ticket_id、status、node（清單上看到的預期值）。
+    公司版必須在 services.company.yaml 提供核對用的 selector，否則停在送出前：
+      oa_approve:
+        class: services.company.oa:OAApprove
+        write: true
+        url: https://oa.example.local/form/{ticket_id}
+        verify: { id: "#formNo", status: "#status", node: "#flowNode", done_text: "已核准" }
+        approve: "#approve"
+        success: ".flow-success"
     """
+
+    def _read(self, driver, sel: dict) -> dict:
+        from selenium.webdriver.common.by import By
+        return {k: driver.find_element(By.CSS_SELECTOR, sel[k]).text.strip() for k in VERIFY_KEYS}
+
+    def _open(self, task, ctx, driver):
+        tid = task.params["ticket_id"]
+        driver.get(ctx.config["url"].format(ticket_id=quote(str(tid), safe="")))
+        if "login" in driver.current_url.lower():
+            raise AuthExpired("被導到登入頁")
 
     def run_browser(self, task, ctx, driver):
         from selenium.webdriver.common.by import By
@@ -46,14 +69,56 @@ class OAApprove(SeleniumService):
         from selenium.webdriver.support.ui import WebDriverWait
 
         tid = task.params["ticket_id"]
-        driver.get(ctx.config["url"].format(ticket_id=quote(str(tid), safe="")))
-        if "login" in driver.current_url.lower():
-            raise AuthExpired("被導到登入頁")
+        sel = ctx.config.get("verify") or {}
+        missing = [k for k in VERIFY_KEYS if not sel.get(k)] + [k for k in ("approve", "success") if not ctx.config.get(k)]
+        if missing:
+            return Failure(f"範本缺少核對設定（{', '.join(missing)}），停在送出前，未送出")
+        want = {"id": str(tid), "status": task.params.get("status"), "node": task.params.get("node")}
+        if not want["status"] or not want["node"]:
+            return Failure("缺少預期狀態或流程節點，無法確認，未送出")
+        self._open(task, ctx, driver)
         wait = WebDriverWait(driver, ctx.config.get("timeout_sec", 30))
-        wait.until(EC.presence_of_element_located((By.ID, "comment"))).send_keys("同意")
-        driver.find_element(By.ID, "approve").click()
-        wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ".flow-success")))
+        wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, sel["id"])))
+        try:
+            got = self._read(driver, sel)
+        except Exception as e:
+            return Failure(f"{tid} 無法確認目前狀態（{type(e).__name__}），未送出")
+        diff = [f"{k}：{want[k]} → {got[k]}" for k in VERIFY_KEYS if got[k] != want[k]]
+        if diff:
+            return Failure(f"{tid} 與預期不符（{'；'.join(diff)}），未送出")
+        if ctx.dry_run:  # 試跑：核對都做，不按送出
+            return Success(data={"ticket_id": tid, "result": "dry-run"}, message=f"（試跑）{tid} 可以過流程")
+        if ctx.cancelled():
+            return self.cancelled_result()
+        driver.find_element(By.CSS_SELECTOR, ctx.config.get("comment", "#comment")).send_keys("同意")
+        driver.find_element(By.CSS_SELECTOR, ctx.config["approve"]).click()
+        try:
+            wait.until(EC.presence_of_element_located((By.CSS_SELECTOR, ctx.config["success"])))
+        except Exception as e:  # 已按送出但沒等到回覆：交給 Worker 走 check_outcome 查明
+            raise TimeoutError(f"送出後未等到成功畫面（{type(e).__name__}）") from e
         return Success(data={"ticket_id": tid}, message=f"{tid} 已自動過流程")
+
+    def check_outcome(self, task, ctx) -> str | None:
+        """唯讀：重新開單讀狀態。done_text → written；狀態/節點與送出前相同 → not_written；其他 → None。"""
+        sel = ctx.config.get("verify") or {}
+        if not all(sel.get(k) for k in VERIFY_KEYS) or not sel.get("done_text"):
+            return None
+        drv = self.driver(ctx)
+        try:
+            self._open(task, ctx, drv)
+            got = self._read(drv, sel)
+        except Exception:
+            return None
+        finally:
+            try:
+                drv.quit()
+            except Exception:
+                pass
+        if got["status"] == sel["done_text"]:
+            return "written"
+        if got["status"] == task.params.get("status") and got["node"] == task.params.get("node"):
+            return "not_written"
+        return None
 
 
 class OADownload(SeleniumService):
@@ -72,9 +137,12 @@ class OADownload(SeleniumService):
 
         tid = task.params["ticket_id"]
         folder = Path(ctx.settings["download_dir"])
-        before = set(folder.glob("*"))
         driver.get(ctx.config["url"].format(ticket_id=quote(str(tid), safe="")))
-        driver.find_element(By.CSS_SELECTOR, "a.attachment").click()
+        link = driver.find_element(By.CSS_SELECTOR, "a.attachment")
+        if ctx.dry_run:  # 試跑：找得到附件就好，不下載
+            return Success(data={"ticket_id": tid, "result": "dry-run"}, message=f"（試跑）{tid} 有附件可下載")
+        before = set(folder.glob("*"))
+        link.click()
         for _ in range(60):  # 最多等 30 秒
             new = [p for p in set(folder.glob("*")) - before if not p.name.endswith(".crdownload")]
             if new:

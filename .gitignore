@@ -9,3 +9,7 @@ __pycache__/
 .pytest_cache/
 data/*
 !data/.gitkeep
+
+# 打包產物
+build/
+dist/

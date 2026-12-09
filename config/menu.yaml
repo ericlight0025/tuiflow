@@ -22,7 +22,7 @@ home_panel:
     - key: a
       label: 自動過流程
       service: oa_approve
-      params: { ticket_id: "{id}", status: "{status}" }
+      params: { ticket_id: "{id}", status: "{status}", node: "{node}" }   # 送出前核對狀態與流程節點
       confirm: true
     - key: d
       label: 下載文件

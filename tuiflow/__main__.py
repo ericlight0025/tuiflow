@@ -38,15 +38,27 @@ def cmd_run() -> None:
     from tuiflow.storage.repository import Repository
     from tuiflow.tasks.engine import Engine
 
+    from tuiflow.storage.instance_lock import AlreadyRunning, InstanceLock
+
     config = load_or_exit()
     setup_logging(config)
-    repo = Repository(config.resolve_path(config.settings["db_path"]))
-    engine = Engine(config, repo)
-    report = engine.recover()
+    db_path = config.resolve_path(config.settings["db_path"])
+    lock = InstanceLock(db_path)
     try:
-        TuiflowApp(config, engine, report).run()
+        lock.acquire()  # 一定要在 recover() 之前
+    except AlreadyRunning as e:
+        print(str(e), file=sys.stderr)
+        sys.exit(3)
+    try:
+        repo = Repository(db_path)
+        engine = Engine(config, repo)
+        report = engine.recover()
+        try:
+            TuiflowApp(config, engine, report).run()
+        finally:
+            engine.stop()
     finally:
-        engine.stop()
+        lock.release()
 
 
 def cmd_check() -> None:

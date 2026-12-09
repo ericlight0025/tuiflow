@@ -27,6 +27,8 @@ tuiflow = "tuiflow.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["tuiflow*", "services*"]
+# 公司專屬程式碼只放公司電腦，就算資料夾存在也不打進公開 wheel
+exclude = ["services.company", "services.company.*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -38,7 +38,7 @@ class Waiting:
 @dataclass(frozen=True)
 class Failure:
     reason: str
-    retryable: bool = False  # v1 不自動重試，只記錄
+    retryable: bool = False  # 可自動重試（寫入類服務另有限制，見 Worker）
     detail: str | None = None  # traceback 摘要
 
 
@@ -111,9 +111,13 @@ class Batch:
 class RecoveryReport:
     interrupted: int = 0  # 被中斷而改成 FAILED 的任務數
     requeued: list[Task] = field(default_factory=list)
+    need_input: int = 0  # 重啟後缺秘密欄位、要從歷史補填的任務數
 
     @property
     def message(self) -> str:
         if not self.interrupted and not self.requeued:
             return ""
-        return f"上次中斷 {self.interrupted} 筆，已重新排入 {len(self.requeued)} 筆"
+        msg = f"上次中斷 {self.interrupted} 筆，已重新排入 {len(self.requeued) - self.need_input} 筆"
+        if self.need_input:
+            msg += f"；{self.need_input} 筆需在歷史補填密碼類欄位"
+        return msg

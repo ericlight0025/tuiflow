@@ -89,9 +89,11 @@ def test_cancel_pending(engine, config):
     slow = engine.submit(config.find_item("3.2"), {})
     queued = engine.submit(config.find_item("3.1"), {})
     assert engine.cancel(queued.id) is True
+    # 排隊中的取消立即寫入 SQLite，不用等前一筆跑完
+    assert state_of(engine, queued.id) == TaskState.CANCELLED
+    wait_until(lambda: state_of(engine, slow.id) == TaskState.RUNNING)
     engine.cancel()
-    wait_until(lambda: state_of(engine, queued.id) == TaskState.CANCELLED)
-    assert state_of(engine, slow.id) == TaskState.CANCELLED
+    wait_until(lambda: state_of(engine, slow.id) == TaskState.CANCELLED)
 
 
 def test_cancel_batch(engine, config):

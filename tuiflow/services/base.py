@@ -25,6 +25,7 @@ class ServiceContext:
     settings: dict = field(default_factory=dict)  # settings.yaml
     dry_run: bool = False  # 試跑：不要做真的送出、寫檔等有副作用的動作
     attempt: int = 1  # 第幾次嘗試（重試時 > 1）
+    idempotency_key: str = ""  # 同一任務重送時不變（= task.id）；服務端支援時帶給 API 防重複寫入
 
     def cancelled(self) -> bool:
         return self.cancel.is_set()
@@ -46,6 +47,12 @@ class Service:
 
     def run(self, task: Task, ctx: ServiceContext) -> Result:  # pragma: no cover
         raise NotImplementedError
+
+    # 寫入類服務（services.yaml 設 write: true）可實作：
+    #   def check_outcome(self, task, ctx) -> "written" | "not_written" | None
+    # 送出後遇到逾時等可重試錯誤時，Worker 會呼叫它「唯讀」查明結果：
+    #   written → 當成功；not_written → 才允許重送；None（不確定）→ 失敗「送出結果待確認」。
+    # services.yaml 設 idempotent: true（服務端支援 ctx.idempotency_key）時，不確定也可重送。
 
     @staticmethod
     def cancelled_result() -> Failure:
