@@ -1,0 +1,32 @@
+# 在家用：同樣的 service id 指向 mock，menu.yaml 不用改。
+# 公司版另存 services.company.yaml（不進 Git），用 TUIFLOW_SERVICES=services.company.yaml 切換。
+auth:
+  home_browser:
+    type: browser_profile
+    profile_dir: "%LOCALAPPDATA%/tuiflow/edge-profile"
+    browser: edge
+
+services:
+  query_order:
+    class: services.mock.echo:MockEcho
+    label: 查單號
+    delay_sec: 1
+  export_report:
+    class: services.mock.slow:MockSlow
+    label: 匯出日報
+    seconds: 2
+  notify:
+    class: services.mock.echo:MockEcho
+    label: 通知
+    delay_sec: 0.3
+  slow_job:
+    class: services.mock.slow:MockSlow
+    label: 慢任務
+    seconds: 5
+  quick_job:
+    class: services.mock.echo:MockEcho
+    label: 快任務
+    delay_sec: 0.3
+  fail_job:
+    class: services.mock.fail:MockFail
+    label: 失敗任務

@@ -1,0 +1,91 @@
+title: 我的工作台
+items:
+  - key: "1"
+    label: 查詢
+    type: submenu
+    items:
+      - key: "1"
+        label: 查單號
+        type: service
+        service: query_order
+        fields:
+          - { name: order_no, label: 單號, required: true, pattern: "^[A-Z]{2}\\d{8}$" }
+      - key: "2"
+        label: 匯出日報
+        type: service
+        service: export_report
+        fields:
+          - { name: date, label: 日期, type: date, default: today }
+          - { name: fmt, label: 格式, type: choice, options: [xlsx, csv], default: xlsx }
+      - key: "3"
+        label: 登入測試（密碼不寫入歷史）
+        type: service
+        service: query_order
+        fields:
+          - { name: user, label: 帳號, required: true }
+          - { name: password, label: 密碼, required: true, secret: true }
+
+  - key: "2"
+    label: 每日例行
+    type: batch
+    confirm: true
+    fields:
+      - { name: date, label: 日期, type: date, default: today }
+    steps:
+      - service: export_report
+      - service: query_order
+        params: { order_no: "{prev.order_no}" }
+      - service: notify
+        params: { text: "日報 {date} 完成，單號 {prev.order_no}" }
+
+  - key: "3"
+    label: 測試工具
+    type: submenu
+    items:
+      - key: "1"
+        label: 快任務（按多次可排很多個）
+        type: service
+        service: quick_job
+      - key: "2"
+        label: 慢任務 5 秒（可按 c 取消）
+        type: service
+        service: slow_job
+      - key: "3"
+        label: 失敗任務
+        type: submenu
+        items:
+          - { key: "1", label: 回傳 Failure, type: service, service: fail_job, params: { mode: failure } }
+          - { key: "2", label: 拋出例外, type: service, service: fail_job, params: { mode: exception } }
+          - { key: "3", label: 登入失效, type: service, service: fail_job, params: { mode: auth } }
+          - { key: "4", label: 回傳 Waiting（v1 不支援）, type: service, service: fail_job, params: { mode: waiting } }
+      - key: "4"
+        label: 批次：第 2 步失敗
+        type: batch
+        steps:
+          - service: quick_job
+          - service: fail_job
+          - service: quick_job
+      - key: "5"
+        label: 批次：10 步
+        type: batch
+        steps:
+          - { service: quick_job, params: { n: 1 } }
+          - { service: quick_job, params: { n: 2 } }
+          - { service: quick_job, params: { n: 3 } }
+          - { service: quick_job, params: { n: 4 } }
+          - { service: quick_job, params: { n: 5 } }
+          - { service: quick_job, params: { n: 6 } }
+          - { service: quick_job, params: { n: 7 } }
+          - { service: quick_job, params: { n: 8 } }
+          - { service: quick_job, params: { n: 9 } }
+          - { service: quick_job, params: { n: 10 } }
+      - key: "6"
+        label: 一次排 20 個任務
+        type: service
+        service: quick_job
+        repeat: 20
+
+  - key: "9"
+    label: 執行歷史
+    type: view
+    view: history

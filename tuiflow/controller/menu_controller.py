@@ -1,0 +1,83 @@
+"""依 YAML 決定：進子選單、跳表單、確認、送出任務或開內建畫面。"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from tuiflow.errors import BatchAlreadyRunning, TuiflowError
+from tuiflow.storage.config_loader import MenuItem
+from tuiflow.tasks.engine import Engine
+from tuiflow.tasks.models import Batch, Task
+
+if TYPE_CHECKING:
+    from tuiflow.app import TuiflowApp
+
+
+class MenuController:
+    def __init__(self, app: "TuiflowApp", engine: Engine) -> None:
+        self.app = app
+        self.engine = engine
+
+    def activate(self, item: MenuItem, crumbs: list[str]) -> None:
+        from tuiflow.views.history_screen import HistoryScreen
+        from tuiflow.views.menu_screen import MenuScreen
+
+        if item.type == "submenu":
+            self.app.push_screen(MenuScreen(item.items, [*crumbs, item.label]))
+        elif item.type == "view":
+            self.app.push_screen(HistoryScreen())
+        else:
+            self.start(item)
+
+    def start(self, item: MenuItem, initial: dict | None = None) -> None:
+        """service / batch：擋重複 → 表單 → 確認 → 送出。"""
+        from tuiflow.views.form_screen import FormScreen
+
+        if item.type == "batch" and self.engine.batch_running(item.path):
+            self.app.notify(f"「{item.label}」執行中，請等它結束", severity="warning")
+            return
+        if item.fields:
+            self.app.push_screen(FormScreen(item, initial or {}), lambda p: p is not None and self._confirm(item, p))
+        else:
+            self._confirm(item, dict(initial or {}))
+
+    def _confirm(self, item: MenuItem, params: dict) -> None:
+        from tuiflow.views.confirm_screen import ConfirmScreen
+
+        if item.confirm:
+            steps = "、".join(self.engine.config.label_of(s["service"]) for s in item.steps)
+            msg = f"確定執行「{item.label}」？" + (f"\n\n步驟：{steps}" if steps else "")
+            self.app.push_screen(ConfirmScreen(msg), lambda ok: ok and self.submit(item, params))
+        else:
+            self.submit(item, params)
+
+    def submit(self, item: MenuItem, params: dict) -> None:
+        try:
+            n = item.repeat if item.type == "service" else 1
+            for i in range(n):
+                self.engine.submit(item, params, f"{item.label} #{i + 1}" if n > 1 else None)
+        except BatchAlreadyRunning as e:
+            self.app.notify(str(e), severity="warning")
+            return
+        except TuiflowError as e:
+            self.app.notify(str(e), severity="error")
+            return
+        n = f" ×{item.repeat}" if item.repeat > 1 else ""
+        self.app.notify(f"已排入：{item.label}{n}（佇列 {self.engine.queued}）", timeout=2)
+        self.app.refresh_status()
+
+    def rerun(self, obj: Task | Batch) -> None:
+        """以相同參數重跑（建新的 Task/Batch）；有 secret 欄位就重開表單。"""
+        item = self.engine.config.find_item(obj.menu_key) if obj.menu_key else None
+        if item is None or item.type not in ("service", "batch"):
+            self.app.notify("找不到原本的選單項目，無法重跑", severity="error")
+            return
+        if isinstance(obj, Task) and obj.batch_id:
+            obj = self.engine.get(obj.batch_id) or obj  # 步驟列 → 重跑整個批次
+        keep = {f.name for f in item.fields}
+        initial = {k: v for k, v in obj.params.items() if k in keep}
+        if item.secret_keys:
+            self.start(item, initial)  # 密碼類欄位沒存，要重新輸入
+        elif item.type == "batch" and self.engine.batch_running(item.path):
+            self.app.notify(f"「{item.label}」執行中，請等它結束", severity="warning")
+        else:
+            self._confirm(item, initial)

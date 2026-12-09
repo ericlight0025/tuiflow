@@ -1,0 +1,53 @@
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from tuiflow.storage.config_loader import load_config
+from tuiflow.storage.repository import Repository
+from tuiflow.tasks.engine import Engine
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def cfg_dir(tmp_path):
+    d = tmp_path / "config"
+    shutil.copytree(ROOT / "config", d)
+    # 測試用：把 mock 延遲調短
+    svc = (d / "services.yaml").read_text(encoding="utf-8")
+    svc = svc.replace("delay_sec: 1", "delay_sec: 0.01").replace("delay_sec: 0.3", "delay_sec: 0.01")
+    svc = svc.replace("seconds: 2", "seconds: 0.05").replace("seconds: 5", "seconds: 2")
+    (d / "services.yaml").write_text(svc, encoding="utf-8")
+    return d
+
+
+@pytest.fixture
+def config(cfg_dir):
+    return load_config(cfg_dir)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = Repository(tmp_path / "t.db")
+    yield r
+    r.close()
+
+
+@pytest.fixture
+def engine(config, repo):
+    e = Engine(config, repo)
+    e.start()
+    yield e
+    e.stop()
+
+
+def wait_until(cond, timeout=10.0, interval=0.02):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(interval)
+    raise AssertionError("wait_until timeout")

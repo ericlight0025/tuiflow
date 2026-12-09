@@ -1,0 +1,33 @@
+# 公司版範本：複製成 services.company.yaml（不進 Git），
+# 啟動前 set TUIFLOW_SERVICES=services.company.yaml
+auth:
+  corp_sso:
+    type: windows_sso
+    method: negotiate          # negotiate（httpx-negotiate-sspi）或 ntlm（httpx-ntlm），待確認
+  corp_browser:
+    type: browser_profile
+    profile_dir: "%LOCALAPPDATA%/tuiflow/edge-profile"
+    browser: edge
+  corp_token:
+    type: token_env
+    token_secret: CORP_API_TOKEN   # 從環境變數或 Windows 認證管理員（keyring）讀
+
+services:
+  query_order:
+    class: services.company.orders:QueryOrder
+    label: 查單號
+    auth: corp_sso
+    base_url: https://erp.example.local/api
+    timeout_sec: 30
+  export_report:
+    class: services.company.reports:ExportReport
+    label: 匯出日報
+    auth: corp_browser
+    url: https://report.example.local/daily
+  notify:
+    class: services.mock.echo:MockEcho
+    label: 通知
+  # 測試工具選單用到的 id 在公司也要存在（可繼續指向 mock）
+  quick_job: { class: services.mock.echo:MockEcho, label: 快任務 }
+  slow_job: { class: services.mock.slow:MockSlow, label: 慢任務, seconds: 5 }
+  fail_job: { class: services.mock.fail:MockFail, label: 失敗任務 }
