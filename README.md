@@ -6,7 +6,7 @@
 
 設計文件：個人 TUI 自動化框架 設計文件 v1（Claude Doc）
 
-![主選單](docs/screenshots/1_main_menu.png)
+![主畫面：選單 + OA 工單](docs/screenshots/6_tickets_selected.png)
 
 ## 安裝與執行
 
@@ -33,6 +33,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `h` | 執行歷史 |
 | `c` | 取消執行中的任務 |
 | `q` / `Ctrl+Q` | 離開 |
+| `r` | 重新取主畫面工單清單 |
 | `F1` `F2` `F5` `Ctrl+T` | 直達鍵（在 `config/keys.yaml` 設定） |
 
 表單：`Enter` 下一欄、最後一欄 `Enter` 或 `Ctrl+S` 送出、`Esc` 取消。
@@ -40,14 +41,30 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 
 畫面右側是佇列面板（執行中、排隊中、最近結果），底部狀態列顯示目前任務、佇列數與最後結果。
 
+## 主畫面 OA 工單（目前為 mock）
+
+啟動時呼叫 `home_panel.service`（`oa_tickets`）取工單清單顯示在主選單下方。這次呼叫不排進佇列，也不寫進歷史，之後每 `refresh_sec` 秒自動更新，按 `r` 可以手動更新。
+
+| 鍵（清單有焦點時，`Tab` 切換） | 動作 |
+|---|---|
+| `空白` | 選取／取消目前這張（可多選） |
+| `*` | 全選／全不選 |
+| `a` | 自動過流程（`oa_approve`）：每張排一個任務，執行前會確認 |
+| `d` | 下載文件（`oa_download`）：存到 `settings.yaml` 的 `download_dir/日期/` |
+| `Enter` | 帶單號開「查單號」（`on_select`） |
+
+沒有選取時，動作只對游標所在那一張。處理中的工單前面顯示 `⋯`，全部跑完後會自動重新取清單。
+
+這三支服務目前都是 `services/mock/oa.py` 的 mock：「退回」狀態的工單過流程會失敗，成功的會從清單消失。公司版的寫法範本在 `services/examples/`（`OATickets`、`OAApprove`、`OADownload`）。動作在 `menu.yaml` 的 `home_panel.actions` 設定，`params` 可以用 `{欄位}` 取那一列的值。
+
 ## 設定檔（`config/`）
 
 | 檔案 | 內容 |
 |---|---|
-| `menu.yaml` | 選單樹、批次步驟、輸入欄位 |
+| `menu.yaml` | 選單樹、批次步驟、輸入欄位、主畫面清單（`home_panel`） |
 | `services.yaml` | 有哪些服務、用哪個類別、怎麼認證（在家指向 mock） |
 | `keys.yaml` | 全域鍵與直達鍵 |
-| `settings.yaml` | DB 路徑、log、瀏覽器 driver 路徑、`tuiflow login` 網址 |
+| `settings.yaml` | DB 路徑、log、下載資料夾、瀏覽器 driver 路徑、`tuiflow login` 網址 |
 
 設定資料夾預設 `./config`，可用環境變數 `TUIFLOW_CONFIG` 指定；服務檔可用 `TUIFLOW_SERVICES` 指定（`run.bat` 偵測到 `services.company.yaml` 會自動用它）。
 
@@ -73,6 +90,7 @@ global:
   home: m
   quit: [q, ctrl+q]
   back: escape
+  refresh: r
 shortcuts:
   - { key: f1, run: "1.1", label: 查單號 }   # run = 選單路徑
   - { key: f5, run: "2",   label: 每日例行 }
@@ -110,12 +128,12 @@ class MyService(Service):
 config/            YAML 設定
 tuiflow/
   app.py           Textual App、快速鍵註冊
-  views/           選單、表單、確認、歷史、狀態列、佇列面板
+  views/           選單、工單清單、表單、確認、歷史、狀態列、佇列面板
   controller/      MenuController、keymap
   tasks/           Engine（Facade）、Worker、BatchRunner、EventBus、models
   services/        Service 介面、HttpService、SeleniumService、auth
   storage/         Repository（SQLite WAL）、config_loader
-services/mock/     在家用的 MockEcho、MockSlow、MockFail
+services/mock/     在家用的 MockEcho、MockSlow、MockFail、OA 工單三支（oa.py）
 services/examples/ 公司服務寫法範本
 tests/             引擎、佇列壓力、重啟復原、設定、TUI 操作測試
 ```

@@ -2,6 +2,8 @@
 db_path: data/tuiflow.db
 log_dir: data/logs
 log_level: INFO
+# 下載文件存放處（會再依日期分資料夾）
+download_dir: data/downloads
 # 公司若封鎖 Selenium Manager 下載 driver，在這裡指定本機路徑
 browser_driver_path: null
 # tuiflow login 開啟的網址

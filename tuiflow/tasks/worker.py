@@ -8,7 +8,6 @@ import traceback
 from typing import TYPE_CHECKING
 
 from tuiflow.errors import AuthExpired
-from tuiflow.services.base import ServiceContext
 from tuiflow.tasks.events import TASK_UPDATED
 from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, now
 
@@ -73,15 +72,10 @@ class Worker:
         eng.repo.save_task(task)
         eng.bus.publish(TASK_UPDATED, {"task": task})
 
-        auth = eng.config.auth[sdef.auth_name or "none"]
         prev = None
         if task.batch_id and task.step_index:
             prev = eng.repo.step_success(task.batch_id, task.step_index - 1)
-        ctx = ServiceContext(
-            config=sdef.config, auth=auth,
-            log=TaskLogAdapter(logging.getLogger(f"tuiflow.service.{task.service_id}"), {"task_id": task.id}),
-            cancel=cancel, prev=prev, settings=eng.config.settings,
-        )
+        ctx = eng.make_ctx(task, cancel, prev)
         ctx.log.info("start %s params=%s", task.service_id,
                      {k: v for k, v in task.params.items() if k not in task.secret_keys})
         try:

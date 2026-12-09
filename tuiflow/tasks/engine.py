@@ -3,15 +3,17 @@ from __future__ import annotations
 
 import logging
 import threading
+import traceback
 
 from tuiflow.errors import BatchAlreadyRunning, TuiflowError
 from tuiflow.storage.config_loader import AppConfig, MenuItem
 from tuiflow.storage.repository import Repository
 from tuiflow.tasks.batch_runner import BatchRunner
 from tuiflow.tasks.events import TASK_UPDATED, EventBus
-from tuiflow.tasks.models import Batch, RecoveryReport, Task, TaskState
+from tuiflow.services.base import ServiceContext
+from tuiflow.tasks.models import Batch, Failure, RecoveryReport, Result, Success, Task, TaskState, Waiting
 from tuiflow.tasks.template import render
-from tuiflow.tasks.worker import Worker
+from tuiflow.tasks.worker import TaskLogAdapter, Worker
 
 log = logging.getLogger("tuiflow.engine")
 
@@ -85,6 +87,29 @@ class Engine:
             self.cancelled_pending.add(task_id)
             return True
         return False
+
+    # ---------- 唯讀呼叫（主畫面清單用） ----------
+
+    def make_ctx(self, task: Task, cancel: threading.Event | None = None, prev: Success | None = None) -> ServiceContext:
+        sdef = self.config.services[task.service_id]
+        return ServiceContext(
+            config=sdef.config, auth=self.config.auth[sdef.auth_name or "none"],
+            log=TaskLogAdapter(logging.getLogger(f"tuiflow.service.{task.service_id}"), {"task_id": task.id}),
+            cancel=cancel or threading.Event(), prev=prev, settings=self.config.settings,
+        )
+
+    def fetch(self, service_id: str, params: dict | None = None) -> Result:
+        """在呼叫端的執行緒直接跑 service，不進佇列、不寫歷史。只用在唯讀查詢（例如取工單清單）。"""
+        task = Task(service_id=service_id, label=self.config.label_of(service_id), params=dict(params or {}))
+        ctx = self.make_ctx(task)
+        try:
+            result = self.config.services[service_id].instance.run(task, ctx)
+        except Exception as e:
+            ctx.log.exception("fetch failed")
+            return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+        if isinstance(result, Waiting):
+            return Failure("waiting not supported")
+        return result
 
     # ---------- 查詢 ----------
 

@@ -82,3 +82,11 @@ def test_company_example_config_loads(cfg_dir):
     c = load_config(cfg_dir)
     assert c.services["export_report"].auth_name == "corp_browser"
     assert type(c.auth["corp_sso"]).__name__ == "WindowsSSO"
+
+
+def test_oa_templates_importable():
+    """範本類別在沒裝 selenium 的電腦上也能 import。"""
+    from services.examples.http_example import OATickets
+    from services.examples.selenium_example import OAApprove, OADownload
+    from tuiflow.services import Service
+    assert all(issubclass(c, Service) for c in (OATickets, OAApprove, OADownload))

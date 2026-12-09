@@ -70,6 +70,27 @@ class ServiceDef:
 
 
 @dataclass
+class Column:
+    key: str
+    label: str
+    width: int | None = None
+
+
+@dataclass
+class HomePanel:
+    """主畫面清單：啟動時呼叫 service，把 Success.data[items_key] 畫成表格。"""
+    title: str
+    service: str
+    params: dict = field(default_factory=dict)
+    items_key: str = "items"
+    columns: list[Column] = field(default_factory=list)
+    refresh_sec: int = 0
+    on_select_run: str | None = None
+    on_select_params: dict = field(default_factory=dict)
+    actions: list["MenuItem"] = field(default_factory=list)  # path 為 home.<key>
+
+
+@dataclass
 class Shortcut:
     key: str
     run: str  # 選單路徑
@@ -82,6 +103,7 @@ GLOBAL_ACTIONS = {
     "home": ("m",),
     "quit": ("q",),
     "back": ("escape",),
+    "refresh": ("r",),
 }
 
 
@@ -103,8 +125,11 @@ class AppConfig:
     auth: dict[str, NoAuth]
     settings: dict
     keys: KeysConfig = field(default_factory=KeysConfig)
+    home_panel: HomePanel | None = None
 
     def find_item(self, path: str) -> MenuItem | None:
+        if path.startswith("home.") and self.home_panel:
+            return next((a for a in self.home_panel.actions if a.path == path), None)
         items = self.menu
         found = None
         for key in path.split("."):
@@ -249,6 +274,54 @@ def _parse_items(raw: Any, where: str, parent_path: str, services: dict, file: s
     return items
 
 
+def _parse_home_panel(raw: Any, menu: list[MenuItem], services: dict, file: str) -> HomePanel | None:
+    if raw is None:
+        return None
+    w = "home_panel"
+    if not isinstance(raw, dict):
+        raise ConfigError("必須是 mapping", path=w, file=file)
+    sid = raw.get("service")
+    if sid not in services:
+        raise ConfigError(f"service {sid!r} 不存在於 services.yaml", path=f"{w}.service", file=file)
+    cols_raw = raw.get("columns")
+    if not isinstance(cols_raw, list) or not cols_raw:
+        raise ConfigError("需要非空的 columns", path=f"{w}.columns", file=file)
+    cols = []
+    for i, c in enumerate(cols_raw):
+        if not isinstance(c, dict) or "key" not in c:
+            raise ConfigError("欄位需要 key", path=f"{w}.columns[{i}]", file=file)
+        cols.append(Column(str(c["key"]), str(c.get("label", c["key"])), c.get("width")))
+    refresh = raw.get("refresh_sec", 0)
+    if not isinstance(refresh, int) or refresh < 0:
+        raise ConfigError("refresh_sec 必須是 >= 0 的整數", path=f"{w}.refresh_sec", file=file)
+    panel = HomePanel(title=str(raw.get("title", "清單")), service=sid, params=dict(raw.get("params") or {}),
+                      items_key=str(raw.get("items_key", "items")), columns=cols, refresh_sec=refresh)
+    sel = raw.get("on_select")
+    if sel:
+        run = str(sel.get("run", ""))
+        tmp = AppConfig(Path("."), "", menu, {}, {}, {})
+        if tmp.find_item(run) is None:
+            raise ConfigError(f"找不到選單路徑 {run}", path=f"{w}.on_select.run", file=file)
+        panel.on_select_run, panel.on_select_params = run, dict(sel.get("params") or {})
+    seen: set[str] = set()
+    for i, a in enumerate(raw.get("actions") or []):
+        p = f"{w}.actions[{i}]"
+        if not isinstance(a, dict):
+            raise ConfigError("動作必須是 mapping", path=p, file=file)
+        key = str(a.get("key", ""))
+        if not re.fullmatch(r"[a-z]", key):
+            raise ConfigError(f"動作鍵要是單一小寫字母，目前是 {key!r}", path=f"{p}.key", file=file)
+        if key in seen:
+            raise ConfigError(f"動作鍵重複：{key}", path=f"{p}.key", file=file)
+        seen.add(key)
+        if a.get("service") not in services:
+            raise ConfigError(f"service {a.get('service')!r} 不存在於 services.yaml", path=f"{p}.service", file=file)
+        panel.actions.append(MenuItem(
+            key=key, label=str(a.get("label", key)), type="service", path=f"home.{key}", service=a["service"],
+            params=dict(a.get("params") or {}), confirm=bool(a.get("confirm", False))))
+    return panel
+
+
 _KEY_RE = re.compile(r"^((ctrl|shift|alt)\+)*([a-z][a-z0-9_]*|.)$")
 
 
@@ -298,6 +371,7 @@ DEFAULT_SETTINGS = {
     "log_dir": "data/logs",
     "log_level": "INFO",
     "browser_driver_path": None,
+    "download_dir": "data/downloads",
 }
 
 
@@ -318,7 +392,19 @@ def load_config(cfg_dir: Path | None = None) -> AppConfig:
     menu_data = _read_yaml(menu_file)
     menu = _parse_items(menu_data.get("items"), "items", "", services, menu_file.name)
 
+    home_panel = _parse_home_panel(menu_data.get("home_panel"), menu, services, menu_file.name)
+
     keys_file = cfg_dir / "keys.yaml"
     keys = _parse_keys(_read_yaml(keys_file) if keys_file.exists() else {}, menu, keys_file.name)
 
-    return AppConfig(cfg_dir, str(menu_data.get("title", "tuiflow")), menu, services, auth, settings, keys)
+    if home_panel:  # 工單動作鍵不能和全域鍵、直達鍵撞
+        taken = {k: f"global.{a}" for a, ks in keys.global_keys.items() for k in ks}
+        taken.update({s.key: "shortcuts" for s in keys.shortcuts})
+        for i, act in enumerate(home_panel.actions):
+            if act.key in taken:
+                raise ConfigError(f"動作鍵 {act.key} 已用在 keys.yaml 的 {taken[act.key]}",
+                                  path=f"home_panel.actions[{i}].key", file=menu_file.name)
+
+    cfg = AppConfig(cfg_dir, str(menu_data.get("title", "tuiflow")), menu, services, auth, settings, keys, home_panel)
+    settings["download_dir"] = str(cfg.resolve_path(settings.get("download_dir") or "data/downloads"))
+    return cfg

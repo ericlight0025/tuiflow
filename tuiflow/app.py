@@ -13,6 +13,7 @@ from tuiflow.tasks.models import Batch, RecoveryReport, Task, TaskState
 from tuiflow.views.history_screen import HistoryScreen
 from tuiflow.views.menu_screen import MenuScreen
 from tuiflow.views.status_bar import QueuePanel, StatusBar
+from tuiflow.views.ticket_panel import TicketPanel
 
 
 class TaskUpdated(Message):
@@ -54,6 +55,8 @@ class TuiflowApp(App):
         self.bind(",".join(k["home"]), "home", description="主選單")
         self.bind(",".join(k["quit"]), "quit", description="離開")
         self.bind(",".join(k["back"]), "back", description="返回", show=False)
+        if self.config.home_panel:
+            self.bind(",".join(k["refresh"]), "refresh", description="重新整理")
         for sc in self.config.keys.shortcuts:
             self.bind(sc.key, f"shortcut('{sc.run}')", description=sc.label, show=False)
 
@@ -101,6 +104,9 @@ class TuiflowApp(App):
 
     def _after_update(self) -> None:
         self.refresh_status()
+        for screen in self.screen_stack:
+            for p in screen.query(TicketPanel):
+                p.check_waiting()
         if isinstance(self.screen, HistoryScreen):
             self.screen.reload()
 
@@ -119,6 +125,11 @@ class TuiflowApp(App):
             self.notify(f"已要求取消：{cur.label if cur else ''}", severity="warning")
         else:
             self.notify("目前沒有執行中的任務")
+
+    def action_refresh(self) -> None:
+        for screen in self.screen_stack:
+            for p in screen.query(TicketPanel):
+                p.load()
 
     def action_home(self) -> None:
         if self._modal_open():

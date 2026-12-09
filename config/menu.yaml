@@ -1,4 +1,34 @@
 title: 我的工作台
+
+# 主畫面工單清單：啟動時呼叫一次 service 取清單（不進佇列、不寫歷史）
+home_panel:
+  title: 我的 OA 工單
+  service: oa_tickets
+  params: { status: all }
+  items_key: items              # Success.data 裡放清單的欄位
+  refresh_sec: 300              # 每 5 分鐘自動更新；0 = 只在啟動與按 r 時
+  columns:
+    - { key: id, label: 單號, width: 12 }
+    - { key: title, label: 主旨, width: 16 }
+    - { key: applicant, label: 申請人, width: 8 }
+    - { key: status, label: 狀態, width: 8 }
+    - { key: due, label: 到期, width: 10 }
+  on_select:                    # 在工單上按 Enter：帶單號開「查單號」
+    run: "1.1"
+    params: { order_no: "{id}" }
+  # 工單動作：空白鍵多選（* 全選），再按動作鍵；每張工單排一個任務進佇列。
+  # params 可用 {欄位} 取該列資料。全部跑完會自動重新取清單。
+  actions:
+    - key: a
+      label: 自動過流程
+      service: oa_approve
+      params: { ticket_id: "{id}", status: "{status}" }
+      confirm: true
+    - key: d
+      label: 下載文件
+      service: oa_download
+      params: { ticket_id: "{id}", title: "{title}", applicant: "{applicant}" }
+
 items:
   - key: "1"
     label: 查詢

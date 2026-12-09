@@ -1,7 +1,7 @@
 """依 YAML 決定：進子選單、跳表單、確認、送出任務或開內建畫面。"""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from tuiflow.errors import BatchAlreadyRunning, TuiflowError
 from tuiflow.storage.config_loader import MenuItem
@@ -64,6 +64,34 @@ class MenuController:
         n = f" ×{item.repeat}" if item.repeat > 1 else ""
         self.app.notify(f"已排入：{item.label}{n}（佇列 {self.engine.queued}）", timeout=2)
         self.app.refresh_status()
+
+    def run_action(self, action: MenuItem, rows: list[dict], id_key: str,
+                   on_submitted: Callable[[list[str]], None] | None = None) -> None:
+        """主畫面清單動作：每一列排一個任務（列資料當參數，action.params 可用 {欄位}）。"""
+        ids = [str(r.get(id_key, "")) for r in rows]
+
+        def go(ok: bool = True) -> None:
+            if not ok:
+                return
+            task_ids = []
+            try:
+                for r, rid in zip(rows, ids):
+                    t = self.engine.submit(action, dict(r), f"{action.label} {rid}")
+                    task_ids.append(t.id)
+            except (TuiflowError, KeyError) as e:
+                self.app.notify(f"{action.label} 排入失敗：{e}", severity="error")
+            if task_ids:
+                self.app.notify(f"已排入：{action.label} ×{len(task_ids)}（佇列 {self.engine.queued}）", timeout=3)
+                self.app.refresh_status()
+                if on_submitted:
+                    on_submitted(task_ids)
+
+        if action.confirm:
+            from tuiflow.views.confirm_screen import ConfirmScreen
+            preview = "、".join(ids[:5]) + (f" … 共 {len(ids)} 張" if len(ids) > 5 else "")
+            self.app.push_screen(ConfirmScreen(f"確定對 {len(ids)} 張執行「{action.label}」？\n\n{preview}"), go)
+        else:
+            go()
 
     def rerun(self, obj: Task | Batch) -> None:
         """以相同參數重跑（建新的 Task/Batch）；有 secret 欄位就重開表單。"""

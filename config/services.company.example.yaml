@@ -27,6 +27,10 @@ services:
   notify:
     class: services.mock.echo:MockEcho
     label: 通知
+  # OA 工單三支服務目前用 mock；真實版範本在 services/examples（OATickets、OAApprove、OADownload）
+  oa_tickets: { class: services.mock.oa:MockOATickets, label: OA 工單清單, count: 12 }
+  oa_approve: { class: services.mock.oa:MockOAApprove, label: 自動過流程 }
+  oa_download: { class: services.mock.oa:MockOADownload, label: 下載文件 }
   # 測試工具選單用到的 id 在公司也要存在（可繼續指向 mock）
   quick_job: { class: services.mock.echo:MockEcho, label: 快任務 }
   slow_job: { class: services.mock.slow:MockSlow, label: 慢任務, seconds: 5 }

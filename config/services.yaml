@@ -27,6 +27,19 @@ services:
     class: services.mock.echo:MockEcho
     label: 快任務
     delay_sec: 0.3
+  oa_tickets:
+    class: services.mock.oa:MockOATickets
+    label: OA 工單清單
+    count: 12
+    delay_sec: 0.8
+  oa_approve:
+    class: services.mock.oa:MockOAApprove
+    label: 自動過流程
+    step_sec: 0.4
+  oa_download:
+    class: services.mock.oa:MockOADownload
+    label: 下載文件
+    delay_sec: 0.6
   fail_job:
     class: services.mock.fail:MockFail
     label: 失敗任務

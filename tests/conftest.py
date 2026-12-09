@@ -20,8 +20,18 @@ def cfg_dir(tmp_path):
     svc = (d / "services.yaml").read_text(encoding="utf-8")
     svc = svc.replace("delay_sec: 1", "delay_sec: 0.01").replace("delay_sec: 0.3", "delay_sec: 0.01")
     svc = svc.replace("seconds: 2", "seconds: 0.05").replace("seconds: 5", "seconds: 2")
+    svc = svc.replace("delay_sec: 0.8", "delay_sec: 0.05").replace("step_sec: 0.4", "step_sec: 0.02")
+    svc = svc.replace("delay_sec: 0.6", "delay_sec: 0.02")
     (d / "services.yaml").write_text(svc, encoding="utf-8")
     return d
+
+
+@pytest.fixture(autouse=True)
+def reset_mock_oa():
+    from services.mock import oa
+    oa.reset()
+    yield
+    oa.reset()
 
 
 @pytest.fixture

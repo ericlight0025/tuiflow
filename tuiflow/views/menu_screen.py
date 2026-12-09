@@ -14,6 +14,7 @@ from textual.widgets.option_list import Option
 from tuiflow.controller.keymap import icon, resolve
 from tuiflow.storage.config_loader import MenuItem
 from tuiflow.views.status_bar import QueuePanel, StatusBar
+from tuiflow.views.ticket_panel import TicketPanel
 
 if TYPE_CHECKING:
     from tuiflow.app import TuiflowApp
@@ -43,10 +44,19 @@ class MenuScreen(Screen):
         with Horizontal(id="main"):
             with Vertical(id="left"):
                 yield OptionList(*[self._option(i) for i in self.items], id="menu")
+                if self.is_root and self.tapp.config.home_panel:
+                    yield TicketPanel()
                 yield Static(self._hint(), id="hint")
             yield QueuePanel()
         yield StatusBar()
         yield Footer()
+
+    @property
+    def is_root(self) -> bool:
+        return len(self.crumbs) == 1
+
+    def on_mount(self) -> None:
+        self.query_one("#menu", OptionList).focus()
 
     def _option(self, item: MenuItem) -> Option:
         t = Text()
