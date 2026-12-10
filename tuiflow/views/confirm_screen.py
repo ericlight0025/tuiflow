@@ -25,7 +25,7 @@ class ConfirmScreen(ModalScreen[bool | str]):
     ConfirmScreen #dialog { border: thick $warning; background: $surface; padding: 1 2; }
     ConfirmScreen #msg { height: 1fr; }
     ConfirmScreen #buttons { height: auto; margin-top: 1; align-horizontal: right; }
-    ConfirmScreen Button { margin-left: 2; }
+    ConfirmScreen Button { margin-left: 1; min-width: 12; }
     """
 
     def __init__(self, message: str, allow_dry: bool = False, dry_mode: bool = False) -> None:
@@ -47,7 +47,8 @@ class ConfirmScreen(ModalScreen[bool | str]):
                 yield Button("試跑 (Y)" if self.dry_mode else "是 (Y)", id="yes", variant="warning")
 
     def on_mount(self) -> None:
-        apply_dialog_size(self, 48, 11)
+        # 三個按鈕（多了「先試跑」）要比較寬，不然「是 (Y)」會被切掉
+        apply_dialog_size(self, 58 if self.allow_dry else 48, 11)
         self.query_one("#yes", Button).focus()
 
     def action_yes(self) -> None:

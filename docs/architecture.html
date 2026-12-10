@@ -82,12 +82,12 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
 <!-- 層 2 畫面 -->
 <rect class="z" x="20" y="156" width="1160" height="166" rx="6"/>
 <text class="zl" x="34" y="176">畫面層 Textual（主執行緒）</text>
-<text class="s" x="230" y="176">TuiflowApp：綁定按鍵、主題、熱重載</text>
+<text class="s" x="230" y="176">TuiflowApp：綁定按鍵、主題、熱重載、套用 Log 設定</text>
 <g>
 <rect class="hot" x="40" y="190" width="176" height="56" rx="4"/><text class="t" x="128" y="213" text-anchor="middle">主選單＋工單清單</text><text class="s" x="128" y="232" text-anchor="middle">MenuScreen · TicketPanel</text>
 <rect class="b" x="230" y="190" width="176" height="56" rx="4"/><text class="t" x="318" y="213" text-anchor="middle">表單／確認框</text><text class="s" x="318" y="232" text-anchor="middle">參數、試跑選項</text>
 <rect class="b" x="420" y="190" width="176" height="56" rx="4"/><text class="t" x="508" y="213" text-anchor="middle">執行歷史</text><text class="s" x="508" y="232" text-anchor="middle">詳情、重跑、匯出</text>
-<rect class="b" x="610" y="190" width="176" height="56" rx="4"/><text class="t" x="698" y="213" text-anchor="middle">設定頁</text><text class="s" x="698" y="232" text-anchor="middle">參數、快速鍵、主題</text>
+<rect class="b" x="610" y="190" width="176" height="56" rx="4"/><text class="t" x="698" y="213" text-anchor="middle">設定頁（Mac 風格）</text><text class="s" x="698" y="232" text-anchor="middle">分類、搜尋、鍵、主題、Log</text>
 <rect class="b" x="800" y="190" width="176" height="56" rx="4"/><text class="t" x="888" y="213" text-anchor="middle">排程畫面</text><text class="s" x="888" y="232" text-anchor="middle">啟停、立即執行</text>
 <rect class="b" x="990" y="190" width="170" height="56" rx="4"/><text class="t" x="1075" y="213" text-anchor="middle">佇列面板／狀態列</text><text class="s" x="1075" y="232" text-anchor="middle">即時進度</text>
 <rect class="hot" x="40" y="262" width="556" height="40" rx="4"/><text class="t" x="318" y="287" text-anchor="middle">MenuController：進子選單 → 表單 → 確認 → 送出</text>
@@ -118,6 +118,7 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
 <path class="ln" d="M810 547H878" marker-end="url(#a)"/><text class="s" x="844" y="539" text-anchor="middle">發布</text>
 <path class="ln" d="M1030 510V438" marker-end="url(#a)"/><text class="s" x="1038" y="478">完成／失敗</text>
 <path class="ln" d="M1150 512V248" marker-end="url(#a)"/><text class="s" x="1166" y="470" transform="rotate(-90 1166 470)">post_message 更新畫面</text>
+<rect class="b" x="40" y="512" width="236" height="70" rx="4"/><text class="h" x="158" y="537" text-anchor="middle">除錯 Log（各層共用）</text><text class="s" x="158" y="556" text-anchor="middle">等級、輪替、task id、遮密碼</text><text class="s" x="158" y="572" text-anchor="middle">→ data/logs/tuiflow.log</text>
 
 <!-- 層 5 服務與儲存 -->
 <rect class="z" x="20" y="626" width="1160" height="160" rx="6"/>
@@ -129,11 +130,11 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
 <text class="s" x="40" y="776">ctx：auth、log、cancel、prev、settings、dry_run、attempt</text>
 <rect class="b" x="700" y="660" width="140" height="72" rx="4"/><text class="t" x="770" y="686" text-anchor="middle">SQLite（WAL）</text><text class="s" x="770" y="706" text-anchor="middle">任務、批次歷史</text>
 <rect class="b" x="854" y="660" width="140" height="72" rx="4"/><text class="t" x="924" y="686" text-anchor="middle">state.json</text><text class="s" x="924" y="706" text-anchor="middle">篩選、清單快取</text><text class="s" x="924" y="722" text-anchor="middle">排程時間</text>
-<rect class="b" x="1008" y="660" width="152" height="72" rx="4"/><text class="t" x="1084" y="686" text-anchor="middle">logs · 匯出</text><text class="s" x="1084" y="706" text-anchor="middle">xlsx／csv、通知紀錄</text>
+<rect class="b" x="1008" y="660" width="152" height="72" rx="4"/><text class="t" x="1084" y="686" text-anchor="middle">logs · 匯出</text><text class="s" x="1084" y="706" text-anchor="middle">tuiflow.log（輪替）</text><text class="s" x="1084" y="722" text-anchor="middle">xlsx／csv、通知紀錄</text>
 <path class="lc" d="M640 582V620H205V658" marker-end="url(#ac)"/><text class="al" x="420" y="614" text-anchor="middle">run(params, ctx)</text>
 <path class="ln" d="M740 582V658" marker-end="url(#a)"/><text class="s" x="748" y="614">寫入狀態</text>
 </svg>
-<figcaption>實線藍色是送出任務的主路徑；虛線是旁路：工單清單直接 fetch、設定頁寫回 YAML、範本服務尚未接上。</figcaption>
+<figcaption>實線藍色是送出任務的主路徑；虛線是旁路：工單清單直接 fetch、設定頁寫回 YAML、範本服務尚未接上。各層的 log 都經「除錯 Log」寫進 data/logs。</figcaption>
 </figure>
 </section>
 
@@ -182,7 +183,7 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
 <table class="stack">
 <thead><tr><th>位置</th><th>負責</th><th>不負責</th></tr></thead>
 <tbody>
-<tr><td><code>tuiflow/app.py</code></td><td>Textual App：綁定 keys.yaml、主題、熱重載、設定頁存檔與失敗還原</td><td>執行服務</td></tr>
+<tr><td><code>tuiflow/app.py</code></td><td>Textual App：綁定 keys.yaml、主題、熱重載、設定頁存檔與失敗還原、套用 log 設定</td><td>執行服務</td></tr>
 <tr><td><code>tuiflow/views/</code></td><td>各畫面：選單、工單清單、表單、確認、歷史、設定、排程、錄鍵、狀態列</td><td>直接碰佇列或資料庫</td></tr>
 <tr><td><code>tuiflow/controller/</code></td><td>依選單項目類型決定：子選單、表單、確認、送出或開畫面</td><td>畫面排版</td></tr>
 <tr><td><code>tuiflow/tasks/engine.py</code></td><td>畫面唯一入口：送出、群組、fetch、取消、歷史、套用新設定</td><td>UI</td></tr>
@@ -192,6 +193,7 @@ pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:20px}
 <tr><td><code>services/mock/</code></td><td>目前所有服務的 mock 實作，支援試跑</td><td>連線到真系統</td></tr>
 <tr><td><code>services/examples/</code></td><td>真服務的範本（HTTP、Selenium），未接上</td><td>被載入</td></tr>
 <tr><td><code>tuiflow/storage/</code></td><td>讀與驗證 YAML、寫回 YAML、SQLite 歷史、state.json、匯出</td><td>商業判斷</td></tr>
+<tr><td><code>tuiflow/logging_setup.py</code></td><td>除錯 Log：寫檔、輪替、等級、task id、遮蔽密碼與 token、換行跳脫；存檔立即套用</td><td>決定要記什麼（各模組自己記）</td></tr>
 <tr><td><code>tuiflow/launcher.py</code></td><td>Windows Terminal 專用視窗：置中 1/3、字體大小</td><td>其他終端機</td></tr>
 </tbody></table>
 </section>

@@ -175,6 +175,23 @@ async def test_dry_run_toggle_and_confirm_dry(app):
                     and app.engine.history()[0].service_id == "quick_job")
 
 
+async def test_confirm_buttons_not_clipped(app):
+    """確認框多了「先試跑」三個按鈕時，視窗要夠寬，「是 (Y)」不能被切掉。"""
+    from textual.widgets import Button
+    async with app.run_test(size=(100, 30)) as pilot:
+        p = panel(app)
+        await until(pilot, lambda: p.rows and not p.loading)
+        await pilot.press("tab", "a")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.pause()
+        box = app.screen.query_one("#dialog").content_region
+        buttons = list(app.screen.query(Button))
+        assert [b.id for b in buttons] == ["no", "dry", "yes"]
+        for b in buttons:
+            r = b.region
+            assert box.x <= r.x and r.right <= box.right, (b.id, r, box)
+
+
 async def test_history_export_key(app, config):
     async with app.run_test(size=SIZE) as pilot:
         await pilot.press("3", "1")
