@@ -16,7 +16,7 @@ from tuiflow.tasks.batch_runner import BatchRunner
 from tuiflow.tasks.events import GROUP_DONE, TASK_UPDATED, EventBus
 from tuiflow.services.base import ServiceContext
 from tuiflow.tasks.models import (Batch, Failure, RecoveryReport, Result, Success, Task, TaskState, Waiting,
-                                  new_id)
+                                  clean_result, new_id)
 
 DRY_PREFIX = "[試跑] "
 from tuiflow.tasks.template import render
@@ -229,10 +229,10 @@ class Engine:
         with task_context(task.id):
             ctx.log.debug("fetch %s params=%s", service_id, task.params)
             try:
-                result = self.config.services[service_id].instance.run(task, ctx)
+                result = clean_result(self.config.services[service_id].instance.run(task, ctx))  # 外部資料
             except Exception as e:
                 ctx.log.exception("fetch %s 失敗", service_id)
-                return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+                return clean_result(Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:]))
             ms = (time.monotonic() - t0) * 1000
             if isinstance(result, Success):
                 ctx.log.debug("fetch %s 完成 %.0f ms：%s", service_id, ms, summarize(result.data))

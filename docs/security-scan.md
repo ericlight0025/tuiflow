@@ -1,5 +1,22 @@
 # 弱點掃描紀錄
 
+## 2026-12-10（第二次：main 97fa6eb 全面重掃）
+
+範圍：main 97fa6eb 的 `tuiflow/`、`services/`、`config/`，以及 GitHub 上所有分支與 PR 的 git 歷史（共 20 個 commit）。工具：pip-audit、bandit、機密掃描（金鑰格式、帳密寫法、內部網址、私有 IP、email、UNC 路徑），加上人工檢查。
+
+| # | 項目 | 結果 | 處理 |
+|---|---|---|---|
+| 1 | 相依套件已知漏洞（pip-audit）：目前安裝的版本、pyproject 宣告套件的最新版（含 selenium、keyring）、httpx-ntlm、httpx-negotiate-sspi 2.0.0 + pywin32 312 | 無 | — |
+| 2 | 靜態掃描（bandit，5,057 行） | 只有低風險 12 項，和前兩次相同：mock 用 `random`、範本的 `try/except/pass`、開 Windows Terminal 與「開啟 log」的子程序（list 參數、沒有 shell） | 不用改 |
+| 3 | git 歷史（所有分支與 PR）裡的密碼、token、公司資料 | 無。只有測試用的假值（`SECRET = 'corp'`、假的 Bearer）和 `*.example.local` 範本網址；commit 作者都是 GitHub noreply 信箱 | — |
+| 4 | 舊歷史（PR #1 的兩個 commit）誤提交了 `build/` 打包產物 | 沒有敏感內容，只是 mock 與範本程式的副本 | 現在的 main 沒有；`.gitignore` 已排除 `build/` |
+| 5 | **終端機控制碼注入（CWE-150）**：服務回傳的文字（例如工單標題、錯誤訊息）含 ESC 時，Textual 會原樣送到終端機。`ESC ] 0 ;` 可改視窗標題、`ESC [ 2 J` 可清畫面，OSC 52 在部分終端機可寫剪貼簿，也能偽造畫面上顯示的內容 | **已修**（中） | 服務回傳（`Worker._call`、`Engine.fetch`）一律清掉換行與 tab 以外的控制字元；工單快取載入時也清；提示訊息再擋一次。用真的偽終端機跑 TUI 驗證 |
+| 6 | 控制碼寫進 log：用 `type` 或 `tuiflow log` 看 log 時會被終端機執行 | **已修**（低） | log 裡的控制字元寫成 `\x1b` 這種形式（traceback 也是）；`tuiflow log` 印出前再跳脫一次，舊 log 也安全 |
+| 7 | 畫面上的外部資料被當成 markup（例如 `[@click=…]`） | 安全 | 表格與詳情都用純文字；提示訊息預設關掉 markup |
+| 8 | GitHub 的 Dependabot alerts | 未開啟 | 建議到 repo 的 Settings → Code security 開啟，套件出現漏洞時 GitHub 會通知 |
+
+httpx-negotiate-sspi 2.0.0 的 `httpx` extra 要求 httpx < 0.29：公司若用它做 Windows 整合認證，httpx 會停在 0.28.x（目前沒有已知漏洞）。
+
 ## 2026-12-10
 
 範圍：V0.1 之後新增的程式：每頁筆數（#2）、Mac 風格設定頁（#3）、除錯 Log（#4）。工具：pip-audit、bandit，加上人工檢查。
@@ -42,3 +59,4 @@
 - `data/`（SQLite、state.json、logs、匯出）是明文，會有工單資料；`DEBUG` 等級的 log 還有每一步的參數與結果。放在自己的使用者資料夾，不要放共用磁碟；回報問題要附 log 時先看過內容。
 - 服務的錯誤訊息會進歷史；真服務拋例外時不要把 token 或完整網址放進訊息。
 - repo 是公開的：公司程式碼、網址、設定只放 `services/company/`、`config/services.company.yaml`（已在 .gitignore）。
+- 套件版本只有下限：到公司第一次裝好、測過之後執行 `pip freeze > requirements.lock`，之後重裝用 `pip install -r requirements.lock`，避免裝到沒驗證過的新版本。

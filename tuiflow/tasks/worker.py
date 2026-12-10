@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from tuiflow.errors import AuthExpired
 from tuiflow.logging_setup import summarize, task_context
 from tuiflow.tasks.events import TASK_UPDATED
-from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, now
+from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, clean_result, now
 
 if TYPE_CHECKING:
     from tuiflow.tasks.engine import Engine
@@ -180,20 +180,21 @@ class Worker:
 
     @staticmethod
     def _call(sdef, task: Task, ctx) -> Result:
+        """呼叫服務。回傳內容與例外訊息都是外部資料，先清掉終端機控制碼再往下傳（畫面、歷史、下一步）。"""
         try:
             result = sdef.instance.run(task, ctx)
             if not isinstance(result, (Success, Failure, Waiting)):
                 result = Failure(f"service 回傳了不支援的型別：{type(result).__name__}")
-            return result
         except AuthExpired as e:
             ctx.log.warning("auth expired: %s", e)
-            return Failure(f"登入已失效，請先在瀏覽器重新登入（{e}）")
+            result = Failure(f"登入已失效，請先在瀏覽器重新登入（{e}）")
         except RETRYABLE_ERRORS as e:  # 網路斷線、逾時：可以重試
             ctx.log.warning("transient error: %s", e)
-            return Failure(f"{type(e).__name__}: {e}", retryable=True, detail=traceback.format_exc(limit=5)[-2000:])
+            result = Failure(f"{type(e).__name__}: {e}", retryable=True, detail=traceback.format_exc(limit=5)[-2000:])
         except Exception as e:
             ctx.log.exception("service raised")
-            return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+            result = Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+        return clean_result(result)
 
     def _finish(self, task: Task, state: TaskState, result: Result) -> None:
         eng = self.engine

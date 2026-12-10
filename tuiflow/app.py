@@ -11,6 +11,7 @@ from textual.screen import ModalScreen
 from tuiflow.controller.menu_controller import MenuController
 from tuiflow import logging_setup
 from tuiflow.errors import ConfigError
+from tuiflow.sanitize import clean_text
 from tuiflow.storage.config_loader import AppConfig, load_config
 from tuiflow.tasks.engine import Engine
 from tuiflow.tasks.events import BATCH_UPDATED, GROUP_DONE, TASK_UPDATED
@@ -125,8 +126,8 @@ class TuiflowApp(App):
         super()._handle_exception(error)
 
     def notify(self, message, *, title="", severity="information", timeout=None, markup=False):  # type: ignore[override]
-        """預設關掉 markup：任務名稱、錯誤訊息裡的 [ ] 不能被當成樣式。"""
-        super().notify(message, title=title, severity=severity, timeout=timeout, markup=markup)
+        """預設關掉 markup：任務名稱、錯誤訊息裡的 [ ] 不能被當成樣式；控制字元也清掉。"""
+        super().notify(clean_text(message), title=clean_text(title), severity=severity, timeout=timeout, markup=markup)
 
     # ---------- 事件 ----------
 
