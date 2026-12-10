@@ -42,14 +42,14 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `c` | 取消執行中的任務 |
 | `q` / `Ctrl+Q` | 離開 |
 | `r` | 重新取主畫面工單清單（不管快取） |
-| `s` | 設定頁（所有參數一頁修改，`Ctrl+S` 儲存立即生效） |
+| `s` | 設定頁（左邊分類、右邊分組卡片；`Ctrl+F` 搜尋，`Ctrl+S` 儲存立即生效） |
 | `p` | 定時批次畫面 |
 | `Ctrl+D` | 切換試跑模式（不真的送出、不寫檔） |
 | `Ctrl+L` | 重新載入 config/*.yaml（也會自動偵測變更） |
 | `t` | 輪換佈景主題（記到 `settings.yaml`） |
 | `F1` `F2` `F5` `Ctrl+T` | 直達鍵（在 `config/keys.yaml` 或設定頁修改） |
 
-以上全部的鍵都可以改：按 `s` 進設定頁的「快速鍵」區塊，直接輸入或按「錄」後按下想要的鍵。直達鍵可新增、刪除，選要開的選單項目。工單動作鍵（`a`、`d`）也在這裡改。存檔會寫回 `keys.yaml`／`menu.yaml`（保留註解），立即生效；鍵重複或格式錯會標出來，不會存。
+以上全部的鍵都可以改：按 `s` 進設定頁的「快速鍵」分類，直接輸入或按「錄」後按下想要的鍵。直達鍵可新增、刪除，選要開的選單項目。工單動作鍵（`a`、`d`）也在這裡改。存檔會寫回 `keys.yaml`／`menu.yaml`（保留註解），立即生效；鍵重複或格式錯會標出來，不會存。
 
 表單：`Enter` 下一欄、最後一欄 `Enter` 或 `Ctrl+S` 送出、`Esc` 取消。
 歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱、`[` `]` 換頁、`x` 匯出 xlsx/csv（`settings.yaml` 的 `export`）。命令列也可以：`tuiflow export --days 7 --format csv`。
@@ -75,6 +75,10 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 這三支服務目前都是 `services/mock/oa.py` 的 mock：「退回」狀態的工單過流程會失敗，成功的會從清單消失。公司版的寫法範本在 `services/examples/`（`OATickets`、`OAApprove`、`OADownload`）。動作在 `menu.yaml` 的 `home_panel.actions` 設定，`params` 可以用 `{欄位}` 取那一列的值。
 
 ## 其他功能（參數都在 `settings.yaml`，按 `s` 在設定頁修改）
+
+- **設定頁**：仿 Mac「系統設定」。左邊是分類（一般、外觀、工單清單、執行與歷史、定時批次、通知、瀏覽器、快速鍵），`↑` `↓` 切換、`Enter` 進右邊；右邊是圓角分組卡片，每列左邊是名稱和說明，右邊是開關、下拉或輸入框。`Ctrl+F` 搜尋設定（標出符合的欄位，`Enter` 跳過去），下方顯示還有幾項沒存；存檔有錯會跳到那個分類並標紅，整批不存。`還原` 放棄這次的修改。視窗窄於 90 欄會自動縮小側欄。
+
+  ![設定頁](docs/screenshots/11_settings.png)
 
 - **失敗自動重試**：只有可重試的失敗才會重試，包括網路斷線、逾時、`Failure(retryable=True)`。次數和等待時間在 `retry` 設定，第二次之後等待時間加倍。各服務可以在 `services.yaml` 用 `retry:` 個別覆寫。測試工具 › 8「不穩定任務」可以看效果。
 - **試跑**：`Ctrl+D` 全域切換，狀態列會出現黃色「試跑模式」。確認框有「先試跑 (D)」可以單次試跑。服務用 `ctx.dry_run` 判斷要不要跳過有副作用的步驟，mock 服務都已支援。

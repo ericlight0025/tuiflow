@@ -30,11 +30,11 @@ class Setting:
 
 
 SCHEMA: list[Setting] = [
-    Setting("db_path", "資料庫路徑", "path", "data/tuiflow.db", "一般", help="改了要重開才生效"),
-    Setting("log_dir", "Log 資料夾", "path", "data/logs", "一般", help="改了要重開才生效"),
-    Setting("log_level", "Log 等級", "choice", "INFO", "一般", ["DEBUG", "INFO", "WARNING", "ERROR"]),
-    Setting("theme", "佈景主題", "choice", "textual-dark", "一般", THEMES, help="選了立即預覽；按 t 也能輪換"),
-    Setting("download_dir", "下載資料夾", "path", "data/downloads", "一般"),
+    Setting("db_path", "資料庫路徑", "path", "data/tuiflow.db", "檔案與紀錄", help="改了要重開才生效"),
+    Setting("log_dir", "Log 資料夾", "path", "data/logs", "檔案與紀錄", help="改了要重開才生效"),
+    Setting("log_level", "Log 等級", "choice", "INFO", "檔案與紀錄", ["DEBUG", "INFO", "WARNING", "ERROR"]),
+    Setting("theme", "佈景主題", "choice", "textual-dark", "佈景主題", THEMES, help="選了立即預覽；按 t 也能輪換"),
+    Setting("download_dir", "下載資料夾", "path", "data/downloads", "檔案與紀錄"),
     Setting("window.enabled", "用專用視窗開啟", "bool", True, "程式視窗", help="Windows Terminal；關掉 = 在目前視窗執行"),
     Setting("window.width_pct", "視窗寬度 %", "int", 33, "程式視窗", min=20, help="置中，下次開啟生效"),
     Setting("window.height_pct", "視窗高度 %", "int", 33, "程式視窗", min=20, help="下次開啟生效"),

@@ -39,6 +39,15 @@ def reset_mock_oa():
     oa.reset()
 
 
+@pytest.fixture(autouse=True)
+def reset_settings_pane():
+    """設定頁會記住上次的分類（類別變數），每個測試都從「一般」開始。"""
+    from tuiflow.views.settings_screen import SettingsScreen
+    SettingsScreen.remembered = "general"
+    yield
+    SettingsScreen.remembered = "general"
+
+
 @pytest.fixture
 def config(cfg_dir):
     return load_config(cfg_dir)

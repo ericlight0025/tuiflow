@@ -1,18 +1,24 @@
-"""設定頁：settings.yaml 的所有參數在同一頁檢視與修改，Ctrl+S 儲存後立即重載。"""
+"""設定頁（Mac「系統設定」風格）：左側分類、右側圓角分組卡片，每列左邊標籤、右邊控制項。
+
+所有參數仍來自 settings_schema.SCHEMA；改完按 Ctrl+S 儲存，寫回 YAML（保留註解）並立即生效。
+"""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from rich.text import Text
+from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, VerticalScroll
+from textual.css.query import NoMatches
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Header, Input, Label, Select, Static, Switch
-
-import re
-
-from textual.containers import Vertical
+from textual.widget import Widget
+from textual.widgets import (Button, ContentSwitcher, Footer, Header, Input, Label, OptionList, Select, Static,
+                             Switch)
+from textual.widgets.option_list import Option
 
 from tuiflow.settings_schema import SCHEMA, Setting, coerce, get, validate_jobs
 from tuiflow.storage.config_loader import GLOBAL_ACTIONS
@@ -47,65 +53,204 @@ def menu_choices(items, crumbs=()) -> list[tuple[str, str]]:
     return out
 
 
+@dataclass(frozen=True)
+class Category:
+    key: str
+    name: str
+    icon: str
+    color: str
+    cards: tuple[str, ...]  # SCHEMA 的 section 名稱；@ 開頭是特殊卡片
+    blurb: str
+
+
+CATEGORIES: list[Category] = [
+    Category("general", "一般", "⚙", "#8e8e93", ("檔案與紀錄", "試跑", "熱重載"), "資料位置、Log、試跑與設定重載"),
+    Category("appearance", "外觀", "◐", "#5e5ce6", ("@preview", "佈景主題", "程式視窗", "彈出視窗"),
+             "主題、字體與視窗大小"),
+    Category("tickets", "工單清單", "≡", "#ff9f0a", ("工單清單",), "主畫面 OA 工單的更新、快取與分頁"),
+    Category("run", "執行與歷史", "↻", "#30d158", ("失敗自動重試", "執行歷史", "匯出"), "失敗重試、歷史分頁與匯出"),
+    Category("schedule", "定時批次", "◷", "#ff453a", ("定時批次", "@jobs"), "排程開關與時間"),
+    Category("notify", "通知", "✉", "#ff375f", ("完成通知",), "批次、工單、排程完成或失敗時通知"),
+    Category("browser", "瀏覽器", "◎", "#0a84ff", ("瀏覽器",), "Selenium driver 與登入頁"),
+    Category("keys", "快速鍵", "⌘", "#636366", ("@keys.global", "@keys.actions", "@keys.shortcuts"),
+             "全域鍵、工單動作鍵與直達鍵；按「錄」後直接按鍵"),
+]
+CARD_TITLES = {"@preview": "主題預覽", "@jobs": "排程", "@keys.global": "全域鍵", "@keys.actions": "工單動作鍵",
+               "@keys.shortcuts": "直達鍵"}
+SWATCHES = [("primary", "主色"), ("secondary", "次色"), ("accent", "強調"), ("success", "成功"),
+            ("warning", "警告"), ("error", "錯誤")]
+
+
+def all_categories() -> list[Category]:
+    """SCHEMA 裡沒被分類到的 section 自動放進「其他」，新增設定不會不見。"""
+    used = {c for cat in CATEGORIES for c in cat.cards}
+    rest = tuple(dict.fromkeys(s.section for s in SCHEMA if s.section not in used))
+    if not rest:
+        return list(CATEGORIES)
+    return [*CATEGORIES, Category("other", "其他", "…", "#8e8e93", rest, "其他設定")]
+
+
+def badge(cat: Category) -> Text:
+    """側欄項目：彩色圖示方塊＋名稱（圖示都選 1 格寬的字元，各終端機對齊一致）。"""
+    return Text.assemble((f" {cat.icon} ", f"bold #ffffff on {cat.color}"), " ", cat.name)
+
+
 class SettingsScreen(Screen):
     BINDINGS = [
         Binding("ctrl+s", "save", "儲存", priority=True),
+        Binding("ctrl+f", "search", "搜尋"),
         Binding("escape", "back", "返回"),
     ]
     DEFAULT_CSS = """
-    SettingsScreen #bar { height: 1; padding: 0 2; background: $boost; }
-    SettingsScreen VerticalScroll { padding: 0 2; }
-    SettingsScreen .section { margin-top: 1; text-style: bold; color: $accent; border-bottom: solid $accent 40%; }
-    SettingsScreen .row { height: 3; }
-    SettingsScreen .row Label { width: 26; padding-top: 1; }
-    SettingsScreen .row Input { width: 36; }
-    SettingsScreen .row Select { width: 36; }
-    SettingsScreen .row Switch { width: 10; }
-    SettingsScreen .help { padding: 1 0 0 2; color: $text-muted; width: 1fr; }
-    SettingsScreen .err { color: $error; padding: 1 0 0 2; width: auto; }
-    SettingsScreen .job { height: 3; }
-    SettingsScreen .job .name { width: 30; padding-top: 1; }
-    SettingsScreen .job Input { width: 14; }
-    SettingsScreen .key-row { height: 3; }
-    SettingsScreen .key-row Label { width: 26; padding-top: 1; }
-    SettingsScreen .key-row Input { width: 20; }
-    SettingsScreen .key-row Select { width: 44; }
-    SettingsScreen .key-row Button { min-width: 6; margin-left: 1; }
-    SettingsScreen #sc-list { height: auto; }
-    SettingsScreen #buttons { height: auto; margin: 1 0 2 0; }
-    SettingsScreen Button { margin-right: 2; }
+    SettingsScreen #body { height: 1fr; }
+    SettingsScreen #sidebar { width: 24; height: 1fr; background: $panel; padding: 1 1 0 1;
+                              border-right: solid $foreground 12%; }
+    SettingsScreen #search { margin-bottom: 1; }
+    SettingsScreen #nav { height: 1fr; border: none; background: transparent; padding: 0; scrollbar-size-vertical: 1; }
+    SettingsScreen #nav > .option-list--option { padding: 0 1; }
+    SettingsScreen #nav > .option-list--option-highlighted { background: $primary 40%; color: $text; text-style: bold; }
+    SettingsScreen #nav:focus > .option-list--option-highlighted { background: $primary; color: $text; }
+    SettingsScreen #main { width: 1fr; height: 1fr; padding: 0 2; }
+    SettingsScreen #pane-head { height: auto; padding: 1 1 0 1; }
+    SettingsScreen #pane-title { text-style: bold; }
+    SettingsScreen #pane-blurb { color: $text-muted; }
+    SettingsScreen ContentSwitcher { height: 1fr; }
+    SettingsScreen .pane { height: 1fr; padding-bottom: 1; scrollbar-size-vertical: 1; }
+    SettingsScreen .group-title { color: $text-muted; text-style: bold; padding: 1 1 0 1; }
+    SettingsScreen .card { height: auto; border: round $foreground 25%; background: $boost; padding: 0 1; }
+    SettingsScreen .note { color: $text-muted; padding: 0 1; }
+    SettingsScreen .row { height: auto; border-bottom: solid $foreground 10%; align-vertical: middle; }
+    SettingsScreen .row:last-child { border-bottom: none; }
+    SettingsScreen .row:focus-within { background: $primary 15%; }
+    SettingsScreen .row.-match .title { color: $accent; text-style: bold underline; }
+    SettingsScreen .label-col { width: 1fr; height: auto; padding-right: 1; }
+    SettingsScreen .help { color: $text-muted; }
+    SettingsScreen .err { color: $error; display: none; }
+    SettingsScreen .err.-show { display: block; }
+    SettingsScreen .row Input { width: 26; }
+    SettingsScreen .row Select { width: 26; }
+    SettingsScreen .row Switch { border: none; height: 1; padding: 0 1; background: transparent; }
+    SettingsScreen .row Switch:focus { background: $primary 35%; border: none; }
+    SettingsScreen .row Switch > .switch--slider { color: $foreground 60%; background: $foreground 15%; }
+    SettingsScreen .row Switch.-on > .switch--slider { color: $success; background: $success 35%; }
+    SettingsScreen .row Button { margin-left: 1; min-width: 5; }
+    SettingsScreen .row .unit { width: auto; color: $text-muted; padding: 0 1; }
+    SettingsScreen .key-row Input { width: 16; }
+    SettingsScreen .job Input { width: 8; }
+    SettingsScreen .sc-row .label-col Select { width: 1fr; }
+    SettingsScreen .sc-row Input { width: 12; }
+    SettingsScreen #sc-add { margin: 1 0 0 1; }
+    SettingsScreen .swatches { height: auto; padding: 1 0; }
+    SettingsScreen .sw { width: 1fr; height: 3; content-align: center middle; color: auto 90%; margin-right: 1; }
+    SettingsScreen .sw-primary { background: $primary; }
+    SettingsScreen .sw-secondary { background: $secondary; }
+    SettingsScreen .sw-accent { background: $accent; }
+    SettingsScreen .sw-success { background: $success; }
+    SettingsScreen .sw-warning { background: $warning; }
+    SettingsScreen .sw-error { background: $error; margin-right: 0; }
+    SettingsScreen #actions { height: auto; padding: 0 2; background: $panel; align-vertical: middle; }
+    SettingsScreen #dirty { width: 1fr; color: $text-muted; }
+    SettingsScreen #dirty.-dirty { color: $warning; text-style: bold; }
+    SettingsScreen #actions Button { margin-left: 1; min-width: 8; padding: 0 2; }
+    SettingsScreen.-narrow #sidebar { width: 20; }
+    SettingsScreen.-narrow .row Input, SettingsScreen.-narrow .row Select { width: 18; }
+    SettingsScreen.-narrow .key-row Input { width: 12; }
+    SettingsScreen.-narrow .job Input { width: 8; }
     """
+
+    remembered: ClassVar[str] = "general"  # 重開設定頁時回到上次的分類
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cats = all_categories()
+        self._index: dict[str, list[tuple[str, str]]] = {c.key: [] for c in self.cats}
+        self._labels: dict[str, str] = {}  # 錄鍵視窗顯示用
+        self._ready = False
 
     @property
     def tapp(self) -> "TuiflowApp":
         return self.app  # type: ignore[return-value]
 
+    # ---------- 畫面 ----------
+
     def compose(self) -> ComposeResult:
         st = self.tapp.config.settings
+        start = self.remembered if any(c.key == self.remembered for c in self.cats) else self.cats[0].key
         yield Header(show_clock=True)
-        yield Static(Text(" 設定 › 修改後按 Ctrl+S 儲存，立即生效（寫回 config/settings.yaml，保留註解）"), id="bar")
-        with VerticalScroll():
-            section = None
-            for s in SCHEMA:
-                if s.section != section:
-                    section = s.section
-                    yield Static(section, classes="section")
-                    if section == "定時批次":
-                        pass
-                with Horizontal(classes="row"):
-                    yield Label(Text(s.label))
-                    yield self._widget(s, self._display_value(s, st))
-                    yield Static("", classes="err", id=wid(s.path) + "_err")
-                    yield Static(Text(s.help), classes="help")
-                if s.path == "schedule.catch_up":
-                    yield from self._jobs()
-            yield from self._keys_section()
-            with Horizontal(id="buttons"):
-                yield Button("儲存 (Ctrl+S)", id="save", variant="primary")
-                yield Button("還原", id="revert")
-                yield Button("返回 (Esc)", id="back")
+        with Horizontal(id="body"):
+            with Vertical(id="sidebar"):
+                yield Input(placeholder="搜尋設定 (Ctrl+F)", id="search", compact=True)
+                yield OptionList(*[Option(badge(c), id=c.key) for c in self.cats], id="nav")
+            with Vertical(id="main"):
+                with Vertical(id="pane-head"):
+                    yield Static(id="pane-title")
+                    yield Static(id="pane-blurb")
+                with ContentSwitcher(initial=f"pane-{start}"):
+                    for cat in self.cats:
+                        with VerticalScroll(id=f"pane-{cat.key}", classes="pane"):
+                            for card in cat.cards:
+                                yield from self._card(cat, card, st)
+        with Horizontal(id="actions"):
+            yield Static(id="dirty")
+            yield Button("還原", id="revert", compact=True)
+            yield Button("返回", id="back", compact=True)
+            yield Button("儲存 (Ctrl+S)", id="save", variant="primary", compact=True)
         yield StatusBar()
         yield Footer()
+
+    def on_mount(self) -> None:
+        nav = self.query_one("#nav", OptionList)
+        key = self.query_one(ContentSwitcher).current[5:]  # type: ignore[index]
+        nav.highlighted = [c.key for c in self.cats].index(key)
+        self._show(key)
+        nav.focus()
+        self._layout(self.app.size.width)
+        self.call_after_refresh(self._mark_ready)
+
+    def _mark_ready(self) -> None:
+        self._ready = True
+        self._refresh_dirty()
+
+    def on_resize(self, event: events.Resize) -> None:
+        self._layout(event.size.width)
+
+    def _layout(self, width: int) -> None:
+        self.set_class(width < 90, "-narrow")
+
+    def _card(self, cat: Category, card: str, st: dict):
+        yield Static(CARD_TITLES.get(card, card), classes="group-title")
+        with Vertical(classes="card", id=f"card-{cat.key}-{len(self._index[cat.key])}-{abs(hash(card)) % 10**6}"):
+            if card == "@preview":
+                yield from self._preview()
+            elif card == "@jobs":
+                yield from self._jobs()
+            elif card == "@keys.global":
+                yield from self._global_keys(cat)
+            elif card == "@keys.actions":
+                yield from self._action_keys(cat)
+            elif card == "@keys.shortcuts":
+                yield from self._shortcuts()
+            else:
+                for s in SCHEMA:
+                    if s.section == card:
+                        yield from self._row(cat, s, st)
+
+    def _row(self, cat: Category, s: Setting, st: dict):
+        rid = f"row-{wid(s.path)}"
+        self._index[cat.key].append((rid, f"{s.label} {s.help} {s.path} {s.section}".lower()))
+        with Horizontal(classes="row", id=rid):
+            with Vertical(classes="label-col"):
+                yield Label(Text(s.label), classes="title")
+                if s.help:
+                    yield Static(Text(s.help), classes="help")
+                yield Static("", classes="err", id=wid(s.path) + "_err")
+            yield self._widget(s, self._display_value(s, st))
+
+    def _preview(self):
+        with Horizontal(classes="swatches"):
+            for name, label in SWATCHES:
+                yield Static(label, classes=f"sw sw-{name}")
+        yield Static(Text("選佈景主題會立即預覽；沒儲存就離開會還原。", "dim"), classes="note")
 
     def _display_value(self, s: Setting, st: dict) -> Any:
         v = get(st, s.path, s.default)
@@ -119,71 +264,97 @@ class SettingsScreen(Screen):
                 pass
         return v
 
-    def _widget(self, s: Setting, v: Any):
+    def _widget(self, s: Setting, v: Any) -> Widget:
         if s.type == "bool":
             return Switch(value=bool(v), id=wid(s.path))
         if s.type == "choice":
             return Select([(o, o) for o in s.options], value=v if v in s.options else s.default,
-                          id=wid(s.path), allow_blank=False)
+                          id=wid(s.path), allow_blank=False, compact=True)
         if s.type == "list":
-            return Input(", ".join(map(str, v or [])), id=wid(s.path))
-        return Input("" if v is None else (f"{v:g}" if isinstance(v, float) else str(v)), id=wid(s.path))
+            return Input(", ".join(map(str, v or [])), id=wid(s.path), compact=True)
+        return Input("" if v is None else (f"{v:g}" if isinstance(v, float) else str(v)), id=wid(s.path),
+                     compact=True, placeholder="（留空）" if s.nullable else "")
 
     def _jobs(self):
-        yield Static(Text("排程（名稱與目標請在 settings.yaml 修改）", "dim"))
-        for i, j in enumerate(self.tapp.engine.scheduler.jobs):
-            with Horizontal(classes="job"):
-                yield Switch(value=j["enabled"], id=job_wid(i, "enabled"))
-                yield Static(Text(f"{j['name']}（{j['run']}）"), classes="name")
+        jobs = self.tapp.engine.scheduler.jobs
+        if not jobs:
+            yield Static(Text("沒有排程。在 settings.yaml 的 schedule.jobs 新增。", "dim"), classes="note")
+        cfg = self.tapp.config
+        for i, j in enumerate(jobs):
+            item = cfg.find_item(j["run"])
+            target = f"{j['run']} {item.label if item else '?'}"
+            rule = f"每 {j['every_min']} 分鐘" if j.get("every_min") else f"每天 {j['at']}"
+            rid = f"jobrow{i}"
+            self._index["schedule"].append((rid, f"{j['name']} {target} 排程".lower()))
+            with Horizontal(classes="row job", id=rid):
+                with Vertical(classes="label-col"):
+                    yield Label(Text(j["name"]), classes="title")
+                    yield Static(Text(f"{target} · {rule}"), classes="help")
+                    yield Static("", classes="err", id=job_wid(i, "err"))
                 if j.get("every_min"):
-                    yield Label("每幾分鐘 ")
-                    yield Input(str(j["every_min"]), id=job_wid(i, "every_min"))
+                    yield Label("每", classes="unit")
+                    yield Input(str(j["every_min"]), id=job_wid(i, "every_min"), compact=True)
+                    yield Label("分鐘", classes="unit")
                 else:
-                    yield Label("時間 HH:MM ")
-                    yield Input(j["at"], id=job_wid(i, "at"))
-                yield Static("", classes="err", id=job_wid(i, "err"))
+                    yield Label("時間", classes="unit")
+                    yield Input(j["at"], id=job_wid(i, "at"), compact=True, placeholder="HH:MM")
+                yield Switch(value=j["enabled"], id=job_wid(i, "enabled"))
+        yield Static(Text("名稱與目標請在 settings.yaml 修改", "dim"), classes="note")
 
     # ---------- 快速鍵 ----------
 
-    def _keys_section(self):
-        cfg = self.tapp.config
-        yield Static("快速鍵", classes="section")
-        yield Static(Text("鍵名例：h、f5、ctrl+r、shift+f2、escape。多個鍵用逗號分隔。按「錄」後直接按鍵即可。數字鍵保留給選單。",
-                          "dim"))
+    def _key_row(self, cat: Category, rid: str, label: str, inp_id: str, value: str):
+        self._labels[inp_id] = label
+        self._index[cat.key].append((rid, f"{label} {value} 快速鍵".lower()))
+        with Horizontal(classes="row key-row", id=rid):
+            with Vertical(classes="label-col"):
+                yield Label(Text(label), classes="title")
+                yield Static("", classes="err", id=f"{inp_id}_err")
+            yield Input(value, id=inp_id, compact=True)
+            yield Button("錄", id=f"rec-{inp_id}", compact=True)
+
+    def _global_keys(self, cat: Category):
+        keys = self.tapp.config.keys
         for action in GLOBAL_ACTIONS:
-            with Horizontal(classes="key-row"):
-                yield Label(Text(ACTION_LABELS.get(action, action)))
-                yield Input(", ".join(cfg.keys.global_keys[action]), id=f"k_{action}")
-                yield Button("錄", id=f"rec-k_{action}")
-                yield Static("", classes="err", id=f"k_{action}_err")
-        if cfg.home_panel and cfg.home_panel.actions:
-            yield Static(Text("工單動作鍵（清單有焦點時，單一小寫字母）", "bold"))
-            for i, a in enumerate(cfg.home_panel.actions):
-                with Horizontal(classes="key-row"):
-                    yield Label(Text(a.label))
-                    yield Input(a.key, id=f"ak_{i}")
-                    yield Button("錄", id=f"rec-ak_{i}")
-                    yield Static("", classes="err", id=f"ak_{i}_err")
-        yield Static(Text("直達鍵（按一下直接開某個選單項目）", "bold"))
+            yield from self._key_row(cat, f"krow-{action}", ACTION_LABELS.get(action, action), f"k_{action}",
+                                     ", ".join(keys.global_keys[action]))
+        yield Static(Text("鍵名例：h、f5、ctrl+r、shift+f2、escape；多個鍵用逗號分隔。數字鍵保留給選單。", "dim"),
+                     classes="note")
+
+    def _action_keys(self, cat: Category):
+        hp = self.tapp.config.home_panel
+        if not (hp and hp.actions):
+            yield Static(Text("主畫面沒有設定工單動作。", "dim"), classes="note")
+            return
+        for i, a in enumerate(hp.actions):
+            yield from self._key_row(cat, f"akrow-{i}", a.label, f"ak_{i}", a.key)
+        yield Static(Text("工單清單有焦點時使用，要是單一小寫字母。", "dim"), classes="note")
+
+    def _shortcuts(self):
+        cfg = self.tapp.config
         self._sc_n = 0
         self._choices = menu_choices(cfg.menu)
         with Vertical(id="sc-list"):
             for sc in cfg.keys.shortcuts:
                 yield self._sc_row(sc.key, sc.run)
-        yield Button("＋ 新增直達鍵", id="sc-add")
+        yield Button("＋ 新增直達鍵", id="sc-add", compact=True)
 
     def _sc_row(self, key: str, run: str | None) -> Horizontal:
         i = self._sc_n
         self._sc_n += 1
         valid = {v for _, v in self._choices}
+        self._labels[f"sc{i}_key"] = "直達鍵"
         return Horizontal(
-            Input(key, id=f"sc{i}_key", placeholder="鍵"),
-            Button("錄", id=f"rec-sc{i}_key"),
-            Select(self._choices, value=run if run in valid else Select.NULL, id=f"sc{i}_run",
-                   prompt="選擇選單項目"),
-            Button("刪除", id=f"sc{i}_del", variant="error"),
-            Static("", classes="err", id=f"sc{i}_key_err"),
-            classes="key-row sc-row", id=f"sc{i}",
+            Vertical(
+                Select(self._choices, value=run if run in valid else Select.NULL, id=f"sc{i}_run",
+                       prompt="選擇選單項目", compact=True),
+                Static("", classes="err", id=f"sc{i}_key_err"),
+                classes="label-col",
+            ),
+            Input(key, id=f"sc{i}_key", placeholder="鍵", compact=True),
+            Button("錄", id=f"rec-sc{i}_key", compact=True),
+            Button("－", id=f"sc{i}_del", variant="error", compact=True),
+            classes="row key-row sc-row", id=f"sc{i}",
         )
 
     def _capture(self, target_id: str, what: str) -> None:
@@ -232,8 +403,11 @@ class SettingsScreen(Screen):
         scs: list[dict] = []
         for row in self.query(".sc-row"):
             i = row.id[2:]
-            k = self.query_one(f"#sc{i}_key", Input).value.strip()
-            run = self.query_one(f"#sc{i}_run", Select).value
+            try:  # 正在刪除的列：子元件可能已經先被移除
+                k = row.query_one(f"#sc{i}_key", Input).value.strip()
+                run = row.query_one(f"#sc{i}_run", Select).value
+            except NoMatches:
+                continue
             if not k and run is Select.NULL:
                 continue
             if not k:
@@ -248,6 +422,58 @@ class SettingsScreen(Screen):
         cur_g = {a: list(v) for a, v in cfg.keys.global_keys.items()}
         cur_s = [{"key": s.key, "run": s.run, "label": s.label} for s in cfg.keys.shortcuts]
         return (gk if gk != cur_g else None), (scs if scs != cur_s else None), ak, errors
+
+    # ---------- 分類切換與搜尋 ----------
+
+    def _show(self, key: str) -> None:
+        cat = next(c for c in self.cats if c.key == key)
+        self.query_one(ContentSwitcher).current = f"pane-{key}"
+        self.query_one("#pane-title", Static).update(Text.assemble((f" {cat.icon} ", f"bold #ffffff on {cat.color}"),
+                                                                   " ", (cat.name, "bold")))
+        self.query_one("#pane-blurb", Static).update(Text(cat.blurb))
+        type(self).remembered = key
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option.id:
+            self._show(event.option.id)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        if event.option.id:
+            self._show(event.option.id)
+            self._focus_pane()
+
+    def _focus_pane(self, prefer_match: bool = False) -> None:
+        pane = self.query_one(f"#{self.query_one(ContentSwitcher).current}")
+        rows = list(pane.query(".row.-match")) if prefer_match else []
+        scope = rows[0] if rows else pane
+        for w in scope.query("Input, Select, Switch, Button"):
+            if w.focusable:
+                w.focus()
+                w.scroll_visible()
+                return
+
+    def action_search(self) -> None:
+        self.query_one("#search", Input).focus()
+
+    def _apply_search(self, term: str) -> None:
+        term = term.strip().lower()
+        nav = self.query_one("#nav", OptionList)
+        shown: list[Category] = []
+        for cat in self.cats:
+            hits = {rid for rid, hay in self._index[cat.key] if term and term in hay}
+            for rid, _ in self._index[cat.key]:
+                self.query_one(f"#{rid}").set_class(rid in hits, "-match")
+            if not term or hits or term in cat.name.lower():
+                shown.append(cat)
+        nav.clear_options()
+        if not shown:
+            nav.add_option(Option(Text("沒有符合的設定", "dim"), disabled=True))
+            return
+        nav.add_options([Option(badge(c), id=c.key) for c in shown])
+        keys = [c.key for c in shown]
+        cur = (self.query_one(ContentSwitcher).current or "")[5:]
+        nav.highlighted = keys.index(cur) if cur in keys else 0
+        self._show(keys[nav.highlighted])
 
     # ---------- 讀值 / 儲存 ----------
 
@@ -300,18 +526,61 @@ class SettingsScreen(Screen):
             errors[job_wid(idx, "err")] = str(e).split(": ", 1)[-1]
         return changes, job_changes, errors
 
+    def pending_count(self) -> int:
+        changes, job_changes, _ = self.collect()
+        gk, scs, ak, _ = self.collect_keys()
+        return len(changes) + len(job_changes) + (gk is not None) + (scs is not None) + len(ak)
+
+    def _refresh_dirty(self) -> None:
+        if not self._ready or not self.is_attached:
+            return
+        try:
+            n = self.pending_count()
+        except NoMatches:  # 畫面正在增刪元件
+            return
+        d = self.query_one("#dirty", Static)
+        d.update(Text(f"● {n} 項變更尚未儲存" if n else "所有變更都已儲存"))
+        d.set_class(bool(n), "-dirty")
+
+    def _set_err(self, err_id: str, msg: str) -> None:
+        w = self.query_one(f"#{err_id}", Static)
+        w.update(Text(msg))
+        w.set_class(bool(msg), "-show")
+
+    def _goto(self, widget_id: str) -> None:
+        """跳到出錯欄位所在的分類並聚焦。"""
+        w = self.query_one(f"#{widget_id}")
+        pane = next((a for a in w.ancestors if isinstance(a, Widget) and (a.id or "").startswith("pane-")), None)
+        if pane is None:
+            return
+        key = pane.id[5:]  # type: ignore[index]
+        if self.query_one("#search", Input).value:
+            self.query_one("#search", Input).value = ""
+            self._apply_search("")
+        nav = self.query_one("#nav", OptionList)
+        nav.highlighted = [c.key for c in self.cats].index(key)
+        self._show(key)
+        row = next((a for a in w.ancestors if isinstance(a, Widget) and a.has_class("row")), None)
+        if row is not None:
+            row.scroll_visible()
+            for c in row.query("Input, Select, Switch"):
+                c.focus()
+                break
+
     def action_save(self) -> None:
         changes, job_changes, errors = self.collect()
         gk, scs, ak, kerr = self.collect_keys()
         for w in self.query(".err"):
             w.update("")
+            w.remove_class("-show")
+        err_ids = [f"{k}_err" if k.startswith("s_") else k for k in errors] + list(kerr)
         for k, msg in errors.items():
-            self.query_one(f"#{k}_err" if k.startswith("s_") else f"#{k}", Static).update(Text(msg))
+            self._set_err(f"{k}_err" if k.startswith("s_") else k, msg)
         for k, msg in kerr.items():
-            self.query_one(f"#{k}", Static).update(Text(msg))
-        errors.update(kerr)
-        if errors:
-            self.app.notify(f"有 {len(errors)} 個欄位不正確", severity="error")
+            self._set_err(k, msg)
+        if err_ids:
+            self.app.notify(f"有 {len(err_ids)} 個欄位不正確", severity="error")
+            self._goto(err_ids[0])
             return
         if not changes and not job_changes and gk is None and scs is None and not ak:
             self.app.notify("沒有變更")
@@ -322,14 +591,36 @@ class SettingsScreen(Screen):
                                                   if {"db_path", "log_dir"} & set(changes) else ""))
             self.tapp.action_settings()
 
+    # ---------- 事件 ----------
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "search":
+            self._apply_search(event.value)
+        else:
+            self._refresh_dirty()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "search":
+            event.stop()
+            self._focus_pane(prefer_match=True)
+
+    def on_switch_changed(self, event: Switch.Changed) -> None:
+        self._refresh_dirty()
+
     def on_select_changed(self, event: Select.Changed) -> None:
-        if event.select.id == wid("theme") and event.value is not Select.NULL:
+        # 只預覽使用者改的值；元件掛上時發的 Changed 不算
+        if self._ready and event.select.id == wid("theme") and event.value is not Select.NULL:
             self.app.theme = str(event.value)  # 即時預覽
+        self._refresh_dirty()
 
     def _restore_theme(self) -> None:
         self.app.theme = self.tapp.config.settings.get("theme") or "textual-dark"
 
     def action_back(self) -> None:
+        search = self.query_one("#search", Input)
+        if search.has_focus and search.value:  # Esc 先清掉搜尋
+            search.value = ""
+            return
         self._restore_theme()  # 沒存就還原預覽
         self.app.pop_screen()
 
@@ -337,21 +628,21 @@ class SettingsScreen(Screen):
         bid = event.button.id or ""
         if bid.startswith("rec-"):
             target = bid[4:]
-            row = event.button.parent
-            label = row.query_one(Label).render() if row.query(Label) else "直達鍵"
-            self._capture(target, str(label))
+            self._capture(target, self._labels.get(target, "直達鍵"))
             return
         if bid == "sc-add":
             row = self._sc_row("", None)
             await self.query_one("#sc-list").mount(row)
             row.query_one(Input).focus()
+            self._refresh_dirty()
             return
         if bid.endswith("_del") and bid.startswith("sc"):
-            self.query_one(f"#{bid[:-4]}").remove()
+            await self.query_one(f"#{bid[:-4]}").remove()
+            self._refresh_dirty()
             return
-        if event.button.id == "save":
+        if bid == "save":
             self.action_save()
-        elif event.button.id == "revert":
+        elif bid == "revert":
             self._restore_theme()
             self.app.pop_screen()
             self.tapp.action_settings()
