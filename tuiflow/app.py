@@ -1,6 +1,7 @@
 """Textual App 進入點：接 Engine 事件、註冊 keys.yaml 的快速鍵。"""
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from textual.app import App
@@ -8,6 +9,7 @@ from textual.message import Message
 from textual.screen import ModalScreen
 
 from tuiflow.controller.menu_controller import MenuController
+from tuiflow import logging_setup
 from tuiflow.errors import ConfigError
 from tuiflow.storage.config_loader import AppConfig, load_config
 from tuiflow.tasks.engine import Engine
@@ -17,6 +19,8 @@ from tuiflow.views.history_screen import HistoryScreen
 from tuiflow.views.menu_screen import MenuScreen
 from tuiflow.views.status_bar import QueuePanel, StatusBar
 from tuiflow.views.ticket_panel import TicketPanel
+
+log = logging.getLogger("tuiflow.app")
 
 
 class TaskUpdated(Message):
@@ -94,6 +98,7 @@ class TuiflowApp(App):
             self.bind(sc.key, f"shortcut('{sc.run}')", description=sc.label, show=False)
 
     def on_mount(self) -> None:
+        self.apply_logging(self.config.settings)
         self.theme = self.config.settings.get("theme") or "textual-dark"
         self.push_screen(MenuScreen(self.config.menu, [self.config.title]))
         self.engine.start()
@@ -106,6 +111,18 @@ class TuiflowApp(App):
 
     def on_unmount(self) -> None:
         self.engine.stop()
+
+    async def run_action(self, action, default_namespace=None, namespaces=None) -> bool:  # type: ignore[override]
+        """DEBUG：記下按鍵觸發的動作（只記 App／畫面層的動作名稱，不記輸入的文字）。"""
+        if log.isEnabledFor(logging.DEBUG):
+            scr = self.screen_stack[-1] if self.screen_stack else None
+            if default_namespace is None or default_namespace is self or default_namespace is scr:
+                log.debug("動作 %s（畫面 %s）", action, type(scr).__name__)
+        return await super().run_action(action, default_namespace, namespaces)
+
+    def _handle_exception(self, error: Exception) -> None:
+        log.critical("畫面發生未處理的例外，程式即將結束", exc_info=error)
+        super()._handle_exception(error)
 
     def notify(self, message, *, title="", severity="information", timeout=None, markup=False):  # type: ignore[override]
         """預設關掉 markup：任務名稱、錯誤訊息裡的 [ ] 不能被當成樣式。"""
@@ -187,9 +204,12 @@ class TuiflowApp(App):
         try:
             new = load_config(Path(self.config.settings["_config_dir"]))
         except ConfigError as e:
+            log.error("重新載入設定失敗（%s），沿用舊設定：%s", reason or "手動", e)
             self.notify(f"設定有錯，沿用舊設定：{e}", severity="error", timeout=12)
             return False
         self.config = new
+        self.apply_logging(new.settings)
+        log.info("已重新載入設定（%s）", reason or "手動")
         self.engine.apply_config(new)
         self.title = new.title
         self.theme = new.settings.get("theme") or "textual-dark"
@@ -201,6 +221,13 @@ class TuiflowApp(App):
         self._mtimes = self._config_mtimes()
         self.notify(f"已重新載入設定{'（' + reason + '）' if reason else ''}", timeout=3)
         return True
+
+    def apply_logging(self, settings: dict) -> None:
+        """套用 log 設定（開關、等級、路徑），不用重開。檔案開不了就提示並關掉 log 檔。"""
+        try:
+            logging_setup.configure(settings)
+        except logging_setup.LogConfigError as e:
+            self.notify(f"Log 檔無法寫入，已停止寫 log：{e}", severity="error", timeout=10)
 
     def _update_terminal_font(self) -> None:
         """字體改了：立即寫入 Windows Terminal 的 tuiflow 設定檔，下次開啟就是新字體。"""
@@ -230,6 +257,10 @@ class TuiflowApp(App):
             backups[d / "keys.yaml"] = update_keys(d / "keys.yaml", global_keys, shortcuts)
         if action_keys:
             backups[d / "menu.yaml"] = update_action_keys(d / "menu.yaml", action_keys)
+        log.info("設定頁儲存：%s", ", ".join(
+            [f"{k}={v}" for k, v in changes.items()] + [f"排程「{n}」{p}" for n, p in (job_changes or {}).items()]
+            + (["全域鍵"] if global_keys is not None else []) + (["直達鍵"] if shortcuts is not None else [])
+            + (["工單動作鍵"] if action_keys else [])))
         if self.reload_config("設定頁儲存"):
             if {"window.font_size", "window.font_face"} & set(changes):
                 self._update_terminal_font()
@@ -249,6 +280,7 @@ class TuiflowApp(App):
         nxt = names[(names.index(self.theme) + 1) % len(names)] if self.theme in names else names[0]
         self.theme = nxt
         self.config.settings["theme"] = nxt
+        log.debug("輪換主題：%s", nxt)
         update_settings(Path(self.config.settings["_config_dir"]) / "settings.yaml", {"theme": nxt})
         self._mtimes = self._config_mtimes()  # 自己寫的，不觸發熱重載
         self.notify(f"主題：{nxt}", timeout=2)
@@ -265,6 +297,7 @@ class TuiflowApp(App):
 
     def action_toggle_dry_run(self) -> None:
         self.dry_run = not self.dry_run
+        log.info("試跑模式：%s", "開" if self.dry_run else "關")
         self.notify("已切換到試跑模式：之後排入的任務都不會真的送出" if self.dry_run else "已關閉試跑模式",
                     severity="warning" if self.dry_run else "information")
         self.refresh_status()

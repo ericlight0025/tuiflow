@@ -80,7 +80,7 @@ def test_dry_run_batch_propagates(engine, config):
     wait_until(lambda: engine.repo.get_batch(b.id).state.is_terminal)
     assert all(s.dry_run for s in engine.batch_steps(b.id))
     engine.notifier.flush()
-    log = Path(config.settings["log_dir"]).parent / "notifications.log"
+    log = Path(config.settings["db_path"]).parent / "notifications.log"
     # 試跑時批次裡的「通知」步驟不會真的送出（批次結束通知照常送）
     assert "日報 2026-12-09 完成" not in (log.read_text(encoding="utf-8") if log.exists() else "")
 
@@ -98,7 +98,7 @@ def test_group_done_and_notify(engine, config):
     rejected = sum(r["status"] == "退回" for r in rows)
     assert g["total"] == 12 and g["failed"] == rejected and g["done"] == 12 - rejected
     engine.notifier.flush()
-    log = (Path(config.settings["log_dir"]).parent / "notifications.log").read_text(encoding="utf-8")
+    log = (Path(config.settings["db_path"]).parent / "notifications.log").read_text(encoding="utf-8")
     assert "自動過流程 ×12" in log and f"失敗 {rejected}" in log
 
 

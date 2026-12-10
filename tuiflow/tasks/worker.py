@@ -4,10 +4,12 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 import traceback
 from typing import TYPE_CHECKING
 
 from tuiflow.errors import AuthExpired
+from tuiflow.logging_setup import summarize, task_context
 from tuiflow.tasks.events import TASK_UPDATED
 from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, now
 
@@ -25,8 +27,11 @@ except ImportError:  # pragma: no cover
 
 
 class TaskLogAdapter(logging.LoggerAdapter):
+    """service 用的 ctx.log：每一行 log 都帶 task=（任務 id 前 8 碼）。"""
+
     def process(self, msg, kwargs):
-        return f"[{self.extra['task_id'][:8]}] {msg}", kwargs
+        kwargs["extra"] = {**(self.extra or {}), **(kwargs.get("extra") or {})}
+        return msg, kwargs
 
 
 class Worker:
@@ -71,7 +76,8 @@ class Worker:
                     continue
                 self.current, self.current_cancel = task, threading.Event()
             try:
-                self._run_one(task)
+                with task_context(task.id):
+                    self._run_one(task)
             except Exception:  # 框架本身的錯；記下來但不讓 Worker 死
                 log.exception("worker crashed on task %s", task.id)
 
@@ -98,13 +104,20 @@ class Worker:
         # 寫入類服務（簽核、送單）：預設只送一次。可重試的失敗先唯讀查明結果，確認沒寫入或有冪等鍵才重送。
         is_write = bool(sdef.config.get("write"))
         idempotent = bool(sdef.config.get("idempotent"))
-        ctx.log.info("start %s%s params=%s", task.service_id, " (dry-run)" if task.dry_run else "",
+        ctx.log.info("start %s「%s」%s params=%s", task.service_id, task.label, " (dry-run)" if task.dry_run else "",
                      {k: v for k, v in task.params.items() if k not in task.secret_keys})
+        ctx.log.debug("佇列剩 %d 筆；重試最多 %d 次、寫入類=%s、冪等=%s%s", self.queue.qsize(), max_attempts - 1,
+                      is_write, idempotent, f"；批次 {task.batch_id[:8]} 第 {(task.step_index or 0) + 1} 步"
+                      if task.batch_id else "")
+        t0 = time.monotonic()
         try:
             while True:
                 task.attempts += 1
                 ctx.attempt = task.attempts
+                ta = time.monotonic()
                 result = self._call(sdef, task, ctx)
+                ctx.log.debug("第 %d 次呼叫 %.0f ms → %s", task.attempts, (time.monotonic() - ta) * 1000,
+                              self._describe(result))
                 if is_write and isinstance(result, Failure) and result.retryable and not cancel.is_set():
                     result, may_resend = self._settle_write(sdef, task, ctx, result, idempotent)
                     if not may_resend:
@@ -134,9 +147,18 @@ class Worker:
             state = TaskState.CANCELLED
         else:
             state = TaskState.FAILED
-        ctx.log.info("end %s -> %s %s", task.service_id, state,
-                     result.reason if isinstance(result, Failure) else result.message)
+        ctx.log.log(logging.WARNING if state == TaskState.FAILED else logging.INFO, "end %s -> %s %s（%.0f ms，%d 次）",
+                    task.service_id, state.value, result.reason if isinstance(result, Failure) else result.message,
+                    (time.monotonic() - t0) * 1000, task.attempts)
         self._finish(task, state, result)
+
+    @staticmethod
+    def _describe(result: Result) -> str:
+        if isinstance(result, Success):
+            return f"Success {result.message or ''} data={summarize(result.data)}"
+        if isinstance(result, Failure):
+            return f"Failure retryable={result.retryable} {result.reason}"
+        return type(result).__name__
 
     @staticmethod
     def _settle_write(sdef, task: Task, ctx, failure: Failure, idempotent: bool) -> tuple[Result, bool]:

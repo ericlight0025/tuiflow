@@ -134,6 +134,7 @@ class Scheduler:
                     prev = last_slot(job, now)
                     if prev and prev < self.started - timedelta(minutes=1) and (lr is None or lr < prev):
                         self._mark(job["name"], prev, "錯過（程式未開），略過")
+                        log.info("排程「%s」%s 錯過（程式未開），略過", job["name"], prev)
                         last = self.last_runs()
                         lr = last.get(job["name"])
                 nxt = next_run(job, now, lr, self.started, cu)
@@ -147,6 +148,7 @@ class Scheduler:
         eng = self.engine
         item: MenuItem | None = eng.config.find_item(job["run"])
         if item is None:
+            log.error("排程「%s」找不到選單項目 %s", job["name"], job["run"])
             return f"失敗：找不到 {job['run']}"
         params = {f.name: f.default_value() for f in item.fields}
         params.update({k: (v if v != "today" else datetime.now().date().isoformat())
@@ -160,9 +162,10 @@ class Scheduler:
             else:
                 eng.submit_group(item, [params], [label], label=label, source="schedule")
         except BatchAlreadyRunning:
-            log.info("schedule %s skipped: batch running", job["name"])
+            log.info("排程「%s」略過：批次執行中", job["name"])
             return "略過：批次執行中"
         except TuiflowError as e:
+            log.error("排程「%s」失敗：%s", job["name"], e)
             return f"失敗：{e}"
-        log.info("schedule %s fired", job["name"])
+        log.info("排程「%s」觸發 → %s", job["name"], job["run"])
         return "已排入"

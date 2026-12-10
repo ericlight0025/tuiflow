@@ -25,6 +25,7 @@ py -m venv .venv
 .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -m tuiflow check   :: 只檢查 YAML
 run.bat                                 :: 開 TUI（建議在 Windows Terminal）
+.venv\Scripts\python -m tuiflow log -n 100   :: 看 log 檔位置與最後 100 行
 ```
 
 macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m tuiflow`
@@ -88,6 +89,13 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 - **字體大小**：`window.font_size`。設定頁存檔會立即寫入 Windows Terminal 的 tuiflow 設定，下次開啟生效；開著時可用 `Ctrl+=` / `Ctrl+-` 即時縮放。
 - **佈景主題**：設定頁可選 21 個 Textual 內建主題，選了立即預覽，沒存檔就還原。`t` 直接輪換。
 - **熱重載**：改 `config/*.yaml` 會自動重載。設定寫錯時保留舊設定，並提示錯在哪裡。
+- **除錯 Log**：像 log4j，每一步都寫進 `data/logs/tuiflow.log`：時間（到毫秒）、等級、執行緒、模組與行號、任務 id。超過 5 MB 自動輪替，保留 5 個舊檔。設定頁的「除錯 Log」分類可以開關、選等級（查問題用 `DEBUG`）、改路徑和大小，存檔立即生效不用重開；「開啟 log」「開啟資料夾」直接打開。httpx、selenium 等第三方套件另外設等級（預設 `WARNING`）。密碼、token 會換成 `***`：表單的 secret 欄位、`auth.secret()` 讀到的值都登記遮蔽，`password=…`、`Bearer …` 這類寫法也會遮掉。程式當掉時 traceback 會寫進 log，結束時提示 log 位置。
+
+  ```
+  2026-12-10 08:59:18.613 INFO  [tuiflow-worker] tuiflow.service.oa_approve:107 task=4768f3bf - start oa_approve「自動過流程 OA26121001」
+  2026-12-10 08:59:19.815 DEBUG [tuiflow-worker] tuiflow.service.oa_approve:119 task=4768f3bf - 第 1 次呼叫 1202 ms → Success OA26121001 已自動過流程
+  2026-12-10 08:59:26.033 WARNING [tuiflow-worker] tuiflow.service.flaky_job:128 task=e643a2b1 - attempt 1 failed: OA 暫時無回應; retry in 0.5s
+  ```
 
 ## 設定檔（`config/`）
 
@@ -96,7 +104,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `menu.yaml` | 選單樹、批次步驟、輸入欄位、主畫面清單（`home_panel`） |
 | `services.yaml` | 有哪些服務、用哪個類別、怎麼認證（在家指向 mock） |
 | `keys.yaml` | 全域鍵與直達鍵 |
-| `settings.yaml` | 所有可調參數：路徑、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
+| `settings.yaml` | 所有可調參數：路徑、除錯 Log、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
 
 設定資料夾預設 `./config`，可用環境變數 `TUIFLOW_CONFIG` 指定；服務檔可用 `TUIFLOW_SERVICES` 指定（`run.bat` 偵測到 `services.company.yaml` 會自動用它）。
 

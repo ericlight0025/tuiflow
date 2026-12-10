@@ -40,6 +40,14 @@ def reset_mock_oa():
 
 
 @pytest.fixture(autouse=True)
+def reset_logging():
+    """log 設定是整個程序共用的：每個測試結束後拿掉 log 檔、還原等級、清掉登記的秘密。"""
+    from tuiflow import logging_setup
+    yield
+    logging_setup.reset()
+
+
+@pytest.fixture(autouse=True)
 def reset_settings_pane():
     """設定頁會記住上次的分類（類別變數），每個測試都從「一般」開始。"""
     from tuiflow.views.settings_screen import SettingsScreen

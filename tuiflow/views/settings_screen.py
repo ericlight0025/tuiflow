@@ -4,8 +4,12 @@
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from rich.text import Text
@@ -20,6 +24,7 @@ from textual.widgets import (Button, ContentSwitcher, Footer, Header, Input, Lab
                              Switch)
 from textual.widgets.option_list import Option
 
+from tuiflow import logging_setup
 from tuiflow.settings_schema import SCHEMA, Setting, coerce, get, validate_jobs
 from tuiflow.storage.config_loader import GLOBAL_ACTIONS
 from tuiflow.views.status_bar import StatusBar
@@ -64,7 +69,7 @@ class Category:
 
 
 CATEGORIES: list[Category] = [
-    Category("general", "一般", "⚙", "#8e8e93", ("檔案與紀錄", "試跑", "熱重載"), "資料位置、Log、試跑與設定重載"),
+    Category("general", "一般", "⚙", "#8e8e93", ("檔案位置", "試跑", "熱重載"), "資料位置、試跑與設定重載"),
     Category("appearance", "外觀", "◐", "#5e5ce6", ("@preview", "佈景主題", "程式視窗", "彈出視窗"),
              "主題、字體與視窗大小"),
     Category("tickets", "工單清單", "≡", "#ff9f0a", ("工單清單",), "主畫面 OA 工單的更新、快取與分頁"),
@@ -74,11 +79,32 @@ CATEGORIES: list[Category] = [
     Category("browser", "瀏覽器", "◎", "#0a84ff", ("瀏覽器",), "Selenium driver 與登入頁"),
     Category("keys", "快速鍵", "⌘", "#636366", ("@keys.global", "@keys.actions", "@keys.shortcuts"),
              "全域鍵、工單動作鍵與直達鍵；按「錄」後直接按鍵"),
+    Category("log", "除錯 Log", "▤", "#64d2ff", ("除錯 Log", "@logfile"),
+             "像 log4j 把每一步寫進檔案；可開關、選等級與路徑，存檔立即生效"),
 ]
 CARD_TITLES = {"@preview": "主題預覽", "@jobs": "排程", "@keys.global": "全域鍵", "@keys.actions": "工單動作鍵",
-               "@keys.shortcuts": "直達鍵"}
+               "@keys.shortcuts": "直達鍵", "@logfile": "目前的 Log 檔"}
 SWATCHES = [("primary", "主色"), ("secondary", "次色"), ("accent", "強調"), ("success", "成功"),
             ("warning", "警告"), ("error", "錯誤")]
+LOG_SUFFIXES = {".log", ".txt"}  # 「開啟 log」只開這些副檔名，其他的改開資料夾
+
+
+def open_with_os(path: Path) -> None:
+    """用系統預設程式開檔案或資料夾（Windows 檔案總管／記事本）。"""
+    if os.name == "nt":
+        os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])  # noqa: S603, S607
+    else:
+        subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # noqa: S603, S607
+
+
+def human_size(n: float) -> str:
+    if n < 1024:
+        return f"{int(n)} B"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.1f} KB"
+    return f"{n / 1024 / 1024:.1f} MB"
 
 
 def all_categories() -> list[Category]:
@@ -230,6 +256,8 @@ class SettingsScreen(Screen):
                 yield from self._action_keys(cat)
             elif card == "@keys.shortcuts":
                 yield from self._shortcuts()
+            elif card == "@logfile":
+                yield from self._logfile(cat)
             else:
                 for s in SCHEMA:
                     if s.section == card:
@@ -252,11 +280,47 @@ class SettingsScreen(Screen):
                 yield Static(label, classes=f"sw sw-{name}")
         yield Static(Text("選佈景主題會立即預覽；沒儲存就離開會還原。", "dim"), classes="note")
 
+    def _logfile(self, cat: Category):
+        st = logging_setup.status()
+        if st["enabled"]:
+            shown = st["file"]
+            try:  # 在專案資料夾裡就顯示相對路徑，跟上面的欄位一致
+                shown = st["file"].relative_to(Path(self.tapp.config.settings["_config_dir"]).parent).as_posix()
+            except ValueError:
+                pass
+            desc = f"{shown}（{human_size(st['size'])}）"
+        else:
+            desc = "目前沒有寫 log；打開上面的「寫 log 檔」再儲存就會開始"
+        rid = "row-logfile"
+        self._index[cat.key].append((rid, f"log 檔 位置 開啟 資料夾 {desc}".lower()))
+        with Horizontal(classes="row", id=rid):
+            with Vertical(classes="label-col"):
+                yield Label(Text("寫入位置"), classes="title")
+                yield Static(Text(desc), classes="help", id="logfile-desc")
+                yield Static(Text(f"最近一次寫入失敗：{st['error']}" if st["error"] else ""),
+                             classes="err -show" if st["error"] else "err", id="logfile-err")
+            yield Button("開啟 log", id="log-open", compact=True, disabled=not st["enabled"])
+            yield Button("開啟資料夾", id="log-folder", compact=True)
+        yield Static(Text("密碼、token 不會寫進 log（換成 ***）。命令列看最後幾行：python -m tuiflow log", "dim"),
+                     classes="note")
+
+    def _open_log(self, folder: bool) -> None:
+        cur = logging_setup.current_file()
+        target = cur or Path(self.tapp.config.settings["log"]["file"])
+        if folder or target.suffix.lower() not in LOG_SUFFIXES:
+            target = target.parent
+        if not target.exists():
+            self.app.notify(f"還沒有這個位置：{target}", severity="warning")
+            return
+        try:
+            open_with_os(target)
+        except OSError as e:
+            self.app.notify(f"無法開啟 {target}：{e}", severity="error")
+
     def _display_value(self, s: Setting, st: dict) -> Any:
         v = get(st, s.path, s.default)
         # 路徑顯示相對專案根，比較好讀
         if s.type == "path" and v:
-            from pathlib import Path
             root = Path(st["_config_dir"]).parent
             try:
                 v = str(Path(v).relative_to(root)).replace("\\", "/")
@@ -587,8 +651,7 @@ class SettingsScreen(Screen):
             return
         if self.tapp.save_settings(changes, job_changes, global_keys=gk, shortcuts=scs, action_keys=ak):
             n = len(changes) + len(job_changes) + (len(gk or {}) and 1) + (scs is not None) + len(ak)
-            self.app.notify(f"已儲存 {n} 項設定" + ("（DB／Log 路徑要重開才生效）"
-                                                  if {"db_path", "log_dir"} & set(changes) else ""))
+            self.app.notify(f"已儲存 {n} 項設定" + ("（資料庫路徑要重開才生效）" if "db_path" in changes else ""))
             self.tapp.action_settings()
 
     # ---------- 事件 ----------
@@ -629,6 +692,9 @@ class SettingsScreen(Screen):
         if bid.startswith("rec-"):
             target = bid[4:]
             self._capture(target, self._labels.get(target, "直達鍵"))
+            return
+        if bid in ("log-open", "log-folder"):
+            self._open_log(folder=bid == "log-folder")
             return
         if bid == "sc-add":
             row = self._sc_row("", None)
