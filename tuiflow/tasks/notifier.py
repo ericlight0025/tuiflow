@@ -70,6 +70,8 @@ class Notifier:
         if not sid or sid not in self.engine.config.services:
             return
 
+        log.info("通知（%s）%s：%s", level, title, message)
+
         def go() -> None:
             res = self.engine.fetch(sid, item)
             if isinstance(res, Failure):

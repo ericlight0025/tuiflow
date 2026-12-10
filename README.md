@@ -25,6 +25,7 @@ py -m venv .venv
 .venv\Scripts\pip install -e .[dev]
 .venv\Scripts\python -m tuiflow check   :: 只檢查 YAML
 run.bat                                 :: 開 TUI（建議在 Windows Terminal）
+.venv\Scripts\python -m tuiflow log -n 100   :: 看 log 檔位置與最後 100 行
 ```
 
 macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .venv/bin/python -m tuiflow`
@@ -63,12 +64,13 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | 鍵（清單有焦點時，`Tab` 切換） | 動作 |
 |---|---|
 | `空白` | 選取／取消目前這張（可多選） |
-| `*` | 全選／全不選 |
+| `*` | 全選／全不選（只選本頁） |
+| `[` `]` | 上一頁／下一頁（每頁筆數 `ticket_panel.page_size`，預設 20） |
 | `a` | 自動過流程（`oa_approve`）：每張排一個任務，執行前會確認 |
 | `d` | 下載文件（`oa_download`）：存到 `settings.yaml` 的 `download_dir/日期/` |
 | `Enter` | 帶單號開「查單號」（`on_select`） |
 
-`/` 可以篩選（關鍵字用空白分隔，每個都要符合），條件會記住；`*` 全選只選篩選後看得到的。沒有選取時，動作只對游標所在那一張。
+`/` 可以篩選（關鍵字用空白分隔，每個都要符合），條件會記住；`*` 全選只選篩選後、目前這一頁看得到的。沒有選取時，動作只對游標所在那一張。
 
 **快取**：啟動時先顯示上次的清單（灰色、標「快取」），背景再抓新的。`cache_ttl_sec` 秒內自動更新不會重打 API。按動作鍵時如果清單不是剛抓的，會先重抓並比對：已經不在清單的工單直接略過，狀態變了的會列在確認框讓你確認。過流程的服務送出前也會再查一次當下狀態。處理中的工單前面顯示 `⋯`，全部跑完後會自動重新取清單。
 
@@ -76,7 +78,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 
 ## 其他功能（參數都在 `settings.yaml`，按 `s` 在設定頁修改）
 
-- **設定頁**：仿 Mac「系統設定」。左邊是分類（一般、外觀、工單清單、執行與歷史、定時批次、通知、瀏覽器、快速鍵），`↑` `↓` 切換、`Enter` 進右邊；右邊是圓角分組卡片，每列左邊是名稱和說明，右邊是開關、下拉或輸入框。`Ctrl+F` 搜尋設定（標出符合的欄位，`Enter` 跳過去），下方顯示還有幾項沒存；存檔有錯會跳到那個分類並標紅，整批不存。`還原` 放棄這次的修改。視窗窄於 90 欄會自動縮小側欄。
+- **設定頁**：仿 Mac「系統設定」。左邊是分類（一般、外觀、工單清單、執行與歷史、定時批次、通知、瀏覽器、快速鍵、除錯 Log），`↑` `↓` 切換、`Enter` 進右邊；右邊是圓角分組卡片，每列左邊是名稱和說明，右邊是開關、下拉或輸入框。`Ctrl+F` 搜尋設定（標出符合的欄位，`Enter` 跳過去），下方顯示還有幾項沒存；存檔有錯會跳到那個分類並標紅，整批不存。`還原` 放棄這次的修改。視窗窄於 90 欄會自動縮小側欄。
 
   ![設定頁](docs/screenshots/11_settings.png)
 
@@ -88,6 +90,13 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 - **字體大小**：`window.font_size`。設定頁存檔會立即寫入 Windows Terminal 的 tuiflow 設定，下次開啟生效；開著時可用 `Ctrl+=` / `Ctrl+-` 即時縮放。
 - **佈景主題**：設定頁可選 21 個 Textual 內建主題，選了立即預覽，沒存檔就還原。`t` 直接輪換。
 - **熱重載**：改 `config/*.yaml` 會自動重載。設定寫錯時保留舊設定，並提示錯在哪裡。
+- **除錯 Log**：像 log4j，每一步都寫進 `data/logs/tuiflow.log`：時間（到毫秒）、等級、執行緒、模組與行號、任務 id。超過 5 MB 自動輪替，保留 5 個舊檔。設定頁的「除錯 Log」分類可以開關、選等級（查問題用 `DEBUG`）、改路徑和大小，存檔立即生效不用重開；「開啟 log」「開啟資料夾」直接打開。httpx、selenium 等第三方套件另外設等級（預設 `WARNING`）。密碼、token 會換成 `***`：表單的 secret 欄位、`auth.secret()` 讀到的值都登記遮蔽，`password=…`、`Bearer …` 這類寫法也會遮掉。程式當掉時 traceback 會寫進 log，結束時提示 log 位置。
+
+  ```
+  2026-12-10 08:59:18.613 INFO  [tuiflow-worker] tuiflow.service.oa_approve:107 task=4768f3bf - start oa_approve「自動過流程 OA26121001」
+  2026-12-10 08:59:19.815 DEBUG [tuiflow-worker] tuiflow.service.oa_approve:119 task=4768f3bf - 第 1 次呼叫 1202 ms → Success OA26121001 已自動過流程
+  2026-12-10 08:59:26.033 WARNING [tuiflow-worker] tuiflow.service.flaky_job:128 task=e643a2b1 - attempt 1 failed: OA 暫時無回應; retry in 0.5s
+  ```
 
 ## 設定檔（`config/`）
 
@@ -96,7 +105,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 | `menu.yaml` | 選單樹、批次步驟、輸入欄位、主畫面清單（`home_panel`） |
 | `services.yaml` | 有哪些服務、用哪個類別、怎麼認證（在家指向 mock） |
 | `keys.yaml` | 全域鍵與直達鍵 |
-| `settings.yaml` | 所有可調參數：路徑、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
+| `settings.yaml` | 所有可調參數：路徑、除錯 Log、重試、試跑、工單清單快取、排程、通知、匯出、熱重載（設定頁可直接改） |
 
 設定資料夾預設 `./config`，可用環境變數 `TUIFLOW_CONFIG` 指定；服務檔可用 `TUIFLOW_SERVICES` 指定（`run.bat` 偵測到 `services.company.yaml` 會自動用它）。
 
@@ -161,22 +170,38 @@ class MyService(Service):
 3. 在 `services/company/` 寫服務（參考 `services/examples/`）。
 4. `run.bat login` 開瀏覽器手動登入 SSO 一次，之後 Selenium 沿用 profile。
 5. `run.bat check` 確認設定，然後 `run.bat`。
+6. 出問題時：設定頁「除錯 Log」把等級改 `DEBUG`（連線問題再把第三方套件也改 `DEBUG`），重做一次，再看 `data/logs/tuiflow.log`（`python -m tuiflow log -n 200`）。分享 log 前先看過內容。
 
 ## 目錄
 
 ```
 config/            YAML 設定
 tuiflow/
-  app.py           Textual App、快速鍵註冊
-  views/           選單、工單清單、表單、確認、歷史、狀態列、佇列面板
+  app.py           Textual App、快速鍵註冊、熱重載、設定存檔
+  logging_setup.py 除錯 Log：寫檔、輪替、task id、遮蔽密碼
+  launcher.py      Windows Terminal 專用視窗
+  settings_schema.py settings.yaml 欄位定義（驗證與設定頁共用）
+  views/           選單、工單清單、表單、確認、歷史、設定頁（Mac 風格）、排程、錄鍵、狀態列、佇列面板
   controller/      MenuController、keymap
-  tasks/           Engine（Facade）、Worker、BatchRunner、EventBus、models
+  tasks/           Engine（Facade）、Worker、BatchRunner、Scheduler、Notifier、EventBus、models
   services/        Service 介面、HttpService、SeleniumService、auth
-  storage/         Repository（SQLite WAL）、config_loader
+  storage/         Repository（SQLite WAL）、config_loader、寫回 YAML、state.json、匯出、單一執行鎖
 services/mock/     在家用的 MockEcho、MockSlow、MockFail、MockFlaky、MockNoop、MockNotify、OA 工單三支（oa.py）
 services/examples/ 公司服務寫法範本
-tests/             引擎、佇列壓力、重啟復原、設定、TUI 操作測試
+tests/             引擎、佇列壓力、重啟復原、設定、設定頁、除錯 Log、TUI 操作測試
+docs/              架構圖、弱點掃描紀錄、截圖
 ```
+
+## 截圖
+
+| 畫面 | 檔案 |
+|---|---|
+| 主選單＋OA 工單 | [1_main_menu](docs/screenshots/1_main_menu.png)、[6 多選](docs/screenshots/6_tickets_selected.png)、[8 處理中](docs/screenshots/8_approving.png)、[9 跑完重抓](docs/screenshots/9_after_refresh.png) |
+| 確認框 | [7 自動過流程（含先試跑）](docs/screenshots/7_approve_confirm.png)、[10 試跑模式](docs/screenshots/10_dry_run_confirm.png)、[4 批次](docs/screenshots/4_batch_confirm.png) |
+| 佇列與歷史 | [2 一次排 20 筆](docs/screenshots/2_queue_20.png)、[5 執行歷史](docs/screenshots/5_history.png) |
+| 表單 | [3 欄位錯誤](docs/screenshots/3_form_error.png) |
+| 設定頁 | [一般](docs/screenshots/11_settings.png)、[外觀](docs/screenshots/11_settings_appearance.png)、[快速鍵](docs/screenshots/11_settings_keys.png)、[搜尋](docs/screenshots/11_settings_search.png)、[除錯 Log](docs/screenshots/11_settings_log.png) |
+| 其他 | [12 排程畫面](docs/screenshots/12_schedule.png)、[13 小視窗](docs/screenshots/13_small_window.png) |
 
 ## v1 不做
 

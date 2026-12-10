@@ -1,6 +1,7 @@
 """批次推進：一步成功才建下一步，任一步失敗或取消即停止整個批次。"""
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from tuiflow.tasks.events import BATCH_UPDATED
@@ -9,6 +10,8 @@ from tuiflow.tasks.template import render
 
 if TYPE_CHECKING:
     from tuiflow.tasks.engine import Engine
+
+log = logging.getLogger("tuiflow.batch")
 
 
 class BatchRunner:
@@ -66,7 +69,10 @@ class BatchRunner:
         eng.repo.save_batch(batch)
         if nxt is not None:
             eng.repo.save_task(nxt)
+            log.info("批次 %s 第 %d/%d 步完成，接著「%s」", batch.id[:8], idx + 1, total, nxt.label)
         if batch.state.is_terminal:
+            log.log(logging.INFO if batch.state == TaskState.DONE else logging.WARNING, "批次 %s「%s」結束：%s %s",
+                    batch.id[:8], batch.label, batch.state.value, batch.reason or "")
             eng.batch_params.pop(batch.id, None)
             eng.batch_secret_keys.pop(batch.id, None)
         eng.bus.publish(BATCH_UPDATED, {"batch": batch})

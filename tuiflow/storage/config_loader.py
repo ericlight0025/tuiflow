@@ -418,8 +418,9 @@ def load_config(cfg_dir: Path | None = None) -> AppConfig:
         home_panel.refresh_sec = settings["ticket_panel"]["refresh_sec"]
 
     cfg = AppConfig(cfg_dir, str(menu_data.get("title", "tuiflow")), menu, services, auth, settings, keys, home_panel)
-    for k in ("download_dir", "log_dir", "db_path"):
+    for k in ("download_dir", "db_path"):
         settings[k] = str(cfg.resolve_path(settings[k]))
+    settings["log"]["file"] = str(cfg.resolve_path(settings["log"]["file"]))
     settings["export"]["dir"] = str(cfg.resolve_path(settings["export"]["dir"]))
     settings["_config_dir"] = str(cfg_dir)
     return cfg

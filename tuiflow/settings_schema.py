@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from tuiflow.errors import ConfigError
@@ -14,6 +15,7 @@ THEMES = [  # Textual 內建主題
 ]
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 NOTIFY_EVENTS = ["batch", "group", "schedule", "failure"]
+LOG_LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR"]
 
 
 @dataclass
@@ -27,14 +29,21 @@ class Setting:
     help: str = ""
     min: float | None = None
     nullable: bool = False
+    suffixes: tuple[str, ...] = ()  # path 類型限定副檔名，例如 log 檔只能是 .log / .txt
 
 
 SCHEMA: list[Setting] = [
-    Setting("db_path", "資料庫路徑", "path", "data/tuiflow.db", "檔案與紀錄", help="改了要重開才生效"),
-    Setting("log_dir", "Log 資料夾", "path", "data/logs", "檔案與紀錄", help="改了要重開才生效"),
-    Setting("log_level", "Log 等級", "choice", "INFO", "檔案與紀錄", ["DEBUG", "INFO", "WARNING", "ERROR"]),
+    Setting("db_path", "資料庫路徑", "path", "data/tuiflow.db", "檔案位置", help="改了要重開才生效"),
     Setting("theme", "佈景主題", "choice", "textual-dark", "佈景主題", THEMES, help="選了立即預覽；按 t 也能輪換"),
-    Setting("download_dir", "下載資料夾", "path", "data/downloads", "檔案與紀錄"),
+    Setting("download_dir", "下載資料夾", "path", "data/downloads", "檔案位置"),
+    Setting("log.enabled", "寫 log 檔", "bool", True, "除錯 Log", help="關掉就完全不寫；存檔立即生效"),
+    Setting("log.level", "等級", "choice", "INFO", "除錯 Log", LOG_LEVELS, help="DEBUG 最完整，查問題時用"),
+    Setting("log.file", "Log 檔路徑", "path", "data/logs/tuiflow.log", "除錯 Log", suffixes=(".log", ".txt"),
+            help="相對路徑以專案根目錄為準；資料夾會自動建立；副檔名 .log 或 .txt"),
+    Setting("log.max_mb", "單檔上限 MB", "int", 5, "除錯 Log", min=1, help="超過就輪替成 .1 .2 …"),
+    Setting("log.backups", "保留舊檔數", "int", 5, "除錯 Log", min=0),
+    Setting("log.libs_level", "第三方套件等級", "choice", "WARNING", "除錯 Log", LOG_LEVELS,
+            help="httpx、selenium、urllib3；查連線問題時改 DEBUG"),
     Setting("window.enabled", "用專用視窗開啟", "bool", True, "程式視窗", help="Windows Terminal；關掉 = 在目前視窗執行"),
     Setting("window.width_pct", "視窗寬度 %", "int", 33, "程式視窗", min=20, help="置中，下次開啟生效"),
     Setting("window.height_pct", "視窗高度 %", "int", 33, "程式視窗", min=20, help="下次開啟生效"),
@@ -113,6 +122,8 @@ def coerce(s: Setting, raw: Any) -> Any:
         if s.min is not None and v < s.min:
             raise ValueError(f"不能小於 {s.min:g}")
         return v
+    if s.type == "path" and s.suffixes and Path(str(raw)).suffix.lower() not in s.suffixes:
+        raise ValueError(f"副檔名要是 {' 或 '.join(s.suffixes)}")
     if s.type == "choice":
         if str(raw) not in s.options:
             raise ValueError(f"只能是 {' / '.join(s.options)}")

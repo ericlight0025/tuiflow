@@ -18,7 +18,7 @@ class MockNotify(Service):
         line = f"{datetime.now():%Y-%m-%d %H:%M:%S} [{level}] {title}：{msg}"
         if ctx.dry_run:
             return Success(data={"line": line}, message=f"（試跑，未送出）{title}")
-        log_file = Path(ctx.settings.get("notify_log") or Path(ctx.settings["log_dir"]).parent / "notifications.log")
+        log_file = Path(ctx.settings.get("notify_log") or Path(ctx.settings["db_path"]).parent / "notifications.log")
         log_file.parent.mkdir(parents=True, exist_ok=True)
         with log_file.open("a", encoding="utf-8") as f:
             f.write(line + "\n")

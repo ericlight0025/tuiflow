@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Callable
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 
 STATUS_STYLE = {"退回": "bold red", "待簽核": "yellow", "處理中": "cyan", "已完成": "green"}
 CACHE_KEY = "home_panel.cache"
+log = logging.getLogger("tuiflow.tickets")
 FILTER_KEY = "home_panel.filter"
 
 
@@ -149,9 +151,11 @@ class TicketPanel(Vertical):
     def load(self, force: bool = True, then: Callable[[bool], None] | None = None) -> None:
         """force=False 時，TTL 內不重打 API。then(ok) 在抓完後呼叫。"""
         if not force and self.is_fresh():
+            log.debug("工單清單用快取（%s 抓的，%d 筆）", self.fetched_at, len(self.rows))
             if then:
                 then(True)
             return
+        log.debug("重抓工單清單（%s）", "強制" if force else "快取過期")
         if then:
             self._after_fetch.append(then)
         if self.loading:
@@ -178,8 +182,10 @@ class TicketPanel(Vertical):
                 self.state.set(CACHE_KEY, {"service": self.panel.service, "at": self.updated_at.isoformat(),
                                            "rows": self.rows})
             self._rebuild()
+            log.info("工單清單 %d 筆", len(self.rows))
         else:
             self.error = res.reason
+            log.warning("工單清單取得失敗：%s", res.reason)
         self._title()
         callbacks, self._after_fetch = self._after_fetch, []
         for cb in callbacks:
@@ -347,6 +353,8 @@ class TicketPanel(Vertical):
                         if str(before.get(c.key)) != str(cur.get(c.key)))
                     notes.append(f"{k} {detail}")
                 valid.append(cur)
+            if notes:
+                log.info("「%s」前重抓比對：%s", act.label, "；".join(notes))
             if not valid:
                 self.app.notify("選取的工單都已不在清單：" + "；".join(notes), severity="warning", timeout=8)
                 self.selected.clear()

@@ -75,16 +75,21 @@ class TokenEnv(NoAuth):
 
 
 def secret(name: str) -> str:
-    """依名稱讀秘密：先找環境變數，再找 keyring（服務名 tuiflow）。"""
+    """依名稱讀秘密：先找環境變數，再找 keyring（服務名 tuiflow）。讀到的值登記為不可寫進 log。"""
+    from tuiflow.logging_setup import register_secret
+
     if not name:
         return ""
     if name in os.environ:
-        return os.environ[name]
-    try:
-        import keyring  # type: ignore
-    except ImportError:
-        return ""
-    return keyring.get_password("tuiflow", name) or ""
+        value = os.environ[name]
+    else:
+        try:
+            import keyring  # type: ignore
+        except ImportError:
+            return ""
+        value = keyring.get_password("tuiflow", name) or ""
+    register_secret(value)
+    return value
 
 
 AUTH_TYPES: dict[str, type[NoAuth]] = {

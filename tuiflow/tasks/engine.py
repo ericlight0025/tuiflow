@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import traceback
 from pathlib import Path
 
 from tuiflow.errors import BatchAlreadyRunning, TuiflowError
+from tuiflow.logging_setup import register_secrets, summarize, task_context
 from tuiflow.storage.config_loader import AppConfig, MenuItem
 from tuiflow.storage.repository import Repository
 from tuiflow.storage.state import StateStore
@@ -28,7 +30,7 @@ class Engine:
                  state: StateStore | None = None) -> None:
         self.config = config
         self.repo = repo
-        base = Path(repo.db_path).parent if repo.db_path != ":memory:" else Path(config.settings["log_dir"]).parent
+        base = Path(repo.db_path if repo.db_path != ":memory:" else config.settings["db_path"]).parent
         self.state = state or StateStore(base / "state.json")
         self.bus = bus or EventBus()
         self.worker = Worker(self)
@@ -61,6 +63,7 @@ class Engine:
     def apply_config(self, config: AppConfig) -> None:
         """熱重載：換新設定。佇列中的任務照跑（服務被移除的會失敗並說明）。"""
         self.config = config
+        log.info("套用新設定：%d 個服務、佇列中 %d 筆", len(config.services), self.queued)
 
     def recover(self) -> RecoveryReport:
         """啟動時呼叫一次（在 start 前後皆可）。呼叫前要先取得 InstanceLock。"""
@@ -100,6 +103,9 @@ class Engine:
                     dry_run=dry_run, group_id=group_id)
 
     def _enqueue(self, task: Task) -> None:
+        register_secrets(task.params, task.secret_keys)
+        log.info("排入 task=%s「%s」service=%s%s", task.id[:8], task.label, task.service_id,
+                 "（試跑）" if task.dry_run else "")
         self.repo.save_task(task)
         self.bus.publish(TASK_UPDATED, {"task": task})
         self.worker.put(task)
@@ -123,6 +129,9 @@ class Engine:
                               dry_run=dry_run)
                 self.batch_params[batch.id] = params
                 self.batch_secret_keys[batch.id] = item.secret_keys
+                register_secrets(params, item.secret_keys)
+                log.info("排入批次 batch=%s「%s」%d 步%s", batch.id[:8], batch.label, len(batch.steps),
+                         "（試跑）" if dry_run else "")
                 first = self.batch_runner.start(batch)
             self.bus.publish(TASK_UPDATED, {"task": first})
             self.worker.put(first)
@@ -147,7 +156,11 @@ class Engine:
                                 "ids": [t.id for t in tasks], "source": source, "dry_run": dry_run,
                                 "item": item.path}
         for t in tasks:
+            register_secrets(t.params, t.secret_keys)
             self.repo.save_task(t)
+        log.info("排入群組 group=%s「%s」%d 筆（%s）%s", gid[:8], self.groups[gid]["label"], len(tasks), source,
+                 "（試跑）" if dry_run else "")
+        log.debug("群組 %s 成員：%s", gid[:8], ", ".join(f"{t.id[:8]}={t.label}" for t in tasks))
         for t in tasks:
             self.bus.publish(TASK_UPDATED, {"task": t})
             self.worker.put(t)
@@ -165,7 +178,7 @@ class Engine:
             if not all(t and t.state.is_terminal for t in tasks):
                 return
             self.groups.pop(task.group_id, None)
-        summary = {
+        summary: dict = {
             "group_id": task.group_id, "label": g["label"], "source": g["source"], "dry_run": g["dry_run"],
             "total": len(tasks),
             "done": sum(t.state == TaskState.DONE for t in tasks),
@@ -173,6 +186,8 @@ class Engine:
             "cancelled": sum(t.state == TaskState.CANCELLED for t in tasks),
             "failures": [(t.label, t.reason) for t in tasks if t.state == TaskState.FAILED],
         }
+        log.info("群組 %s 結束：成功 %d、失敗 %d、取消 %d", task.group_id[:8], summary["done"], summary["failed"],
+                 summary["cancelled"])
         self.bus.publish(GROUP_DONE, summary)
 
     def cancel(self, task_id: str | None = None) -> bool:
@@ -182,6 +197,7 @@ class Engine:
             if task_id is None or (cur and cur.id == task_id):
                 if cur and self.worker.current_cancel:
                     self.worker.current_cancel.set()
+                    log.info("取消執行中 task=%s「%s」", cur.id[:8], cur.label)
                     return True
                 return False
             if task_id in self.cancelled_pending:
@@ -190,6 +206,7 @@ class Engine:
             if queued is None:
                 return False
             self.cancelled_pending.add(task_id)  # Worker 之後拿到會直接丟掉
+        log.info("取消排隊中 task=%s「%s」", task_id[:8], queued.label)
         self.worker._finish(queued, TaskState.CANCELLED, Failure("cancelled"))
         return True
 
@@ -208,11 +225,19 @@ class Engine:
         """在呼叫端的執行緒直接跑 service，不進佇列、不寫歷史。只用在唯讀查詢（例如取工單清單）。"""
         task = Task(service_id=service_id, label=self.config.label_of(service_id), params=dict(params or {}))
         ctx = self.make_ctx(task)
-        try:
-            result = self.config.services[service_id].instance.run(task, ctx)
-        except Exception as e:
-            ctx.log.exception("fetch failed")
-            return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+        t0 = time.monotonic()
+        with task_context(task.id):
+            ctx.log.debug("fetch %s params=%s", service_id, task.params)
+            try:
+                result = self.config.services[service_id].instance.run(task, ctx)
+            except Exception as e:
+                ctx.log.exception("fetch %s 失敗", service_id)
+                return Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
+            ms = (time.monotonic() - t0) * 1000
+            if isinstance(result, Success):
+                ctx.log.debug("fetch %s 完成 %.0f ms：%s", service_id, ms, summarize(result.data))
+            else:
+                ctx.log.warning("fetch %s 沒成功 %.0f ms：%s", service_id, ms, getattr(result, "reason", result))
         if isinstance(result, Waiting):
             return Failure("waiting not supported")
         return result
