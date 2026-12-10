@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+
+from tuiflow.sanitize import clean_data, clean_text
 
 
 class TaskState(StrEnum):
@@ -43,6 +45,15 @@ class Failure:
 
 
 Result = Success | Waiting | Failure
+
+
+def clean_result(result: Result) -> Result:
+    """服務回傳的字串清掉終端機控制碼（外部資料，見 tuiflow/sanitize.py）。"""
+    if isinstance(result, Success):
+        return replace(result, data=clean_data(result.data), message=clean_text(result.message))
+    if isinstance(result, Failure):
+        return replace(result, reason=clean_text(result.reason), detail=clean_text(result.detail))
+    return result
 
 
 # ---------- Task / Batch ----------

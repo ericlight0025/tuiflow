@@ -15,6 +15,7 @@ from pathlib import Path
 
 from tuiflow import __version__, logging_setup
 from tuiflow.errors import ConfigError
+from tuiflow.sanitize import escape_controls
 from tuiflow.storage.config_loader import AppConfig, config_dir, load_config
 
 log = logging.getLogger("tuiflow")
@@ -137,7 +138,7 @@ def cmd_log(lines: int) -> None:
         return
     with path.open(encoding="utf-8", errors="replace") as f:
         tail = f.readlines()[-lines:]
-    print("".join(tail), end="")
+    print(escape_controls("".join(tail)), end="")  # 舊版寫的 log 可能還有控制碼
 
 
 def cmd_window() -> None:

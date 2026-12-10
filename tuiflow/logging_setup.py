@@ -21,6 +21,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
+from tuiflow.sanitize import escape_controls
+
 LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR"]
 OUR_LOGGERS = ("tuiflow", "services")
 FORMAT = "%(asctime)s.%(msecs)03d %(levelname)-5s [%(threadName)s] %(name)s:%(lineno)d %(task)s- %(message)s"
@@ -94,7 +96,8 @@ class RedactingFormatter(logging.Formatter):
     """整行（含例外的 traceback）格式化後再遮蔽。
 
     訊息裡的換行改成 \\n：工單標題之類的外部資料不能偽造出另一行 log（log injection）。
-    traceback 本來就是多行，照舊。
+    traceback 本來就是多行，照舊。其他控制字元（ESC、BEL…）一律寫成 \\x1b 這種形式，
+    用 type 或 tuiflow log 在終端機看 log 時才不會被執行（改標題、清畫面、寫剪貼簿）。
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802
@@ -102,7 +105,7 @@ class RedactingFormatter(logging.Formatter):
         return super().formatMessage(record)
 
     def format(self, record: logging.LogRecord) -> str:
-        return redact(super().format(record))
+        return escape_controls(redact(super().format(record)))
 
 
 class SafeRotatingFileHandler(RotatingFileHandler):

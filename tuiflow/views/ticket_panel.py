@@ -17,6 +17,7 @@ from textual import events
 from textual.containers import Vertical
 from textual.widgets import DataTable, Input, Static
 
+from tuiflow.sanitize import clean_data
 from tuiflow.tasks.models import Success
 from tuiflow.tasks.template import render
 
@@ -93,7 +94,7 @@ class TicketPanel(Vertical):
                 inp.add_class("-show")
         cache = self.state.get(CACHE_KEY) if self.opts["show_cache_on_start"] else None
         if cache and cache.get("service") == self.panel.service:
-            self.rows = cache.get("rows", [])
+            self.rows = clean_data(cache.get("rows", []))  # 舊版存的快取可能還有控制碼
             self.updated_at = datetime.fromisoformat(cache["at"])
             self.stale = True
             self._rebuild()
