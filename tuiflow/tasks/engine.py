@@ -233,8 +233,9 @@ class Engine:
             items = list(self.worker.queue.queue)
         return [t for t in items if t is not None and t.id not in self.cancelled_pending]
 
-    def history(self, limit: int = 100, only_failed: bool = False, name: str | None = None) -> list[Task | Batch]:
-        return self.repo.list_history(limit, only_failed, name)
+    def history(self, limit: int = 100, only_failed: bool = False, name: str | None = None,
+                offset: int = 0) -> list[Task | Batch]:
+        return self.repo.list_history(limit, only_failed, name, offset)
 
     def batch_running(self, menu_key: str) -> bool:
         return self.repo.has_active_batch(menu_key)

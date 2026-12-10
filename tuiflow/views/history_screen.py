@@ -27,6 +27,8 @@ class HistoryScreen(Screen):
         Binding("f", "toggle_failed", "只看失敗"),
         Binding("slash", "filter", "篩選"),
         Binding("x", "export", "匯出"),
+        Binding("left_square_bracket", "page(-1)", "上一頁"),
+        Binding("right_square_bracket", "page(1)", "下一頁"),
     ]
     DEFAULT_CSS = """
     HistoryScreen #bar { height: 1; padding: 0 2; background: $boost; color: $text-muted; }
@@ -41,6 +43,8 @@ class HistoryScreen(Screen):
         self.name_filter = ""
         self.expanded: set[str] = set()
         self.rows: dict[str, Task | Batch] = {}
+        self.page = 0
+        self.has_next = False
 
     @property
     def tapp(self) -> "TuiflowApp":
@@ -65,13 +69,24 @@ class HistoryScreen(Screen):
         t.focus()
 
     def _bar(self) -> Text:
-        t = Text(" 執行歷史 › 最近 100 筆   ")
-        t.append("Enter 詳情／展開批次", "dim")
+        t = Text(f" 執行歷史 › 第 {self.page + 1} 頁（每頁 {self.page_size} 筆）   ")
+        t.append("Enter 詳情／展開批次  [ ] 換頁", "dim")
         if self.only_failed:
             t.append("  [只看失敗]", "bold red")
         if self.name_filter:
             t.append(f"  [篩選：{self.name_filter}]", "bold yellow")
         return t
+
+    @property
+    def page_size(self) -> int:
+        return int(self.tapp.config.settings.get("history", {}).get("page_size", 50))
+
+    def action_page(self, delta: int) -> None:
+        if (delta > 0 and not self.has_next) or (delta < 0 and self.page == 0):
+            return
+        self.page += delta
+        self.query_one(DataTable).move_cursor(row=0)
+        self.reload()
 
     def reload(self) -> None:
         table = self.query_one(DataTable)
@@ -79,7 +94,13 @@ class HistoryScreen(Screen):
         table.clear()
         self.rows.clear()
         eng = self.tapp.engine
-        for obj in eng.history(100, self.only_failed, self.name_filter or None):
+        size = self.page_size
+        objs = eng.history(size + 1, self.only_failed, self.name_filter or None, offset=self.page * size)
+        if not objs and self.page:  # 篩選後頁數變少
+            self.page = 0
+            objs = eng.history(size + 1, self.only_failed, self.name_filter or None)
+        self.has_next = len(objs) > size
+        for obj in objs[:size]:
             self._add(table, obj)
             if isinstance(obj, Batch) and obj.id in self.expanded:
                 for step in eng.batch_steps(obj.id):
@@ -143,7 +164,7 @@ class HistoryScreen(Screen):
         self.app.notify(f"已匯出 {len(rows)} 筆到 {path}", timeout=8)
 
     def action_toggle_failed(self) -> None:
-        self.only_failed = not self.only_failed
+        self.only_failed, self.page = not self.only_failed, 0
         self.reload()
 
     def action_filter(self) -> None:
@@ -152,7 +173,7 @@ class HistoryScreen(Screen):
         f.focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        self.name_filter = event.value.strip()
+        self.name_filter, self.page = event.value.strip(), 0
         if not self.name_filter:
             event.input.remove_class("-show")
         self.reload()
@@ -164,7 +185,7 @@ class HistoryScreen(Screen):
             f.value = ""
             f.remove_class("-show")
             if self.name_filter:
-                self.name_filter = ""
+                self.name_filter, self.page = "", 0
                 self.reload()
             self.query_one(DataTable).focus()
             return

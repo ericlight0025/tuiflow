@@ -52,7 +52,7 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 以上全部的鍵都可以改：按 `s` 進設定頁的「快速鍵」區塊，直接輸入或按「錄」後按下想要的鍵。直達鍵可新增、刪除，選要開的選單項目。工單動作鍵（`a`、`d`）也在這裡改。存檔會寫回 `keys.yaml`／`menu.yaml`（保留註解），立即生效；鍵重複或格式錯會標出來，不會存。
 
 表單：`Enter` 下一欄、最後一欄 `Enter` 或 `Ctrl+S` 送出、`Esc` 取消。
-歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱、`x` 匯出 xlsx/csv（`settings.yaml` 的 `export`）。命令列也可以：`tuiflow export --days 7 --format csv`。
+歷史畫面：`Enter` 看詳情／展開批次、`r` 以相同參數重跑、`f` 只看失敗、`/` 篩選名稱、`[` `]` 換頁、`x` 匯出 xlsx/csv（`settings.yaml` 的 `export`）。命令列也可以：`tuiflow export --days 7 --format csv`。
 
 畫面右側是佇列面板（執行中、排隊中、最近結果），底部狀態列顯示目前任務、佇列數與最後結果。
 
@@ -80,6 +80,8 @@ macOS / Linux：`python3 -m venv .venv && .venv/bin/pip install -e '.[dev]' && .
 - **試跑**：`Ctrl+D` 全域切換，狀態列會出現黃色「試跑模式」。確認框有「先試跑 (D)」可以單次試跑。服務用 `ctx.dry_run` 判斷要不要跳過有副作用的步驟，mock 服務都已支援。
 - **定時批次**：排程器真的會照時間觸發，`schedule.jobs` 可以設 `at: "08:30"` 加 `days`，或用 `every_min`。目前兩個排程都是觸發空服務（`MockNoop`）。最後執行時間存在 `data/state.json`，重開不會重複觸發；程式沒開而錯過的排程預設略過（`catch_up`）。`p` 畫面可以啟用／停用排程或立即執行一次。
 - **完成通知**：批次結束、多張工單動作結束、排程結束、任何失敗時，呼叫 `notify.service`。目前是 mock，會寫到 `data/notifications.log`。
+- **每頁筆數**：工單清單（`ticket_panel.page_size`，預設 20）與執行歷史（`history.page_size`，預設 50），`[` `]` 換頁；工單的 `*` 全選只選本頁。
+- **字體大小**：`window.font_size`。設定頁存檔會立即寫入 Windows Terminal 的 tuiflow 設定，下次開啟生效；開著時可用 `Ctrl+=` / `Ctrl+-` 即時縮放。
 - **佈景主題**：設定頁可選 21 個 Textual 內建主題，選了立即預覽，沒存檔就還原。`t` 直接輪換。
 - **熱重載**：改 `config/*.yaml` 會自動重載。設定寫錯時保留舊設定，並提示錯在哪裡。
 

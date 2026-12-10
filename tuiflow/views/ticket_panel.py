@@ -2,7 +2,8 @@
 
 - 快取：啟動先顯示上次的清單（灰色），背景再抓新的；TTL 內自動更新不重打 API，按 r 一定重抓。
 - 篩選：/ 輸入關鍵字（空白分隔，全部符合才顯示），可記住上次條件。
-- 選取：空白鍵選取、* 全選（只對篩選後看得到的列）。
+- 選取：空白鍵選取、* 全選（只對目前這一頁看得到的列）。
+- 分頁：settings.yaml 的 ticket_panel.page_size，[ ] 換頁。
 - 動作：YAML actions。清單不是剛抓的就先重抓比對，被處理掉或狀態改變的工單會列出來再確認。
 """
 from __future__ import annotations
@@ -52,6 +53,7 @@ class TicketPanel(Vertical):
         self.fetched_at: datetime | None = None  # 這次執行真的從 API 抓到的時間
         self.error: str | None = None
         self.filter_text = ""
+        self.page = 0
         self._after_fetch: list[Callable[[bool], None]] = []
 
     @property
@@ -100,7 +102,7 @@ class TicketPanel(Vertical):
 
     def _hint(self) -> Text:
         t = Text()
-        for k, label in (("Tab", "切換"), ("空白", "選取"), ("*", "全選"), ("/", "篩選")):
+        for k, label in (("Tab", "切換"), ("空白", "選取"), ("*", "全選本頁"), ("/", "篩選"), ("[ ]", "換頁")):
             t.append(k, "bold")
             t.append(f" {label}  ")
         for a in self.panel.actions:
@@ -119,6 +121,8 @@ class TicketPanel(Vertical):
         t.append(self.panel.title, "bold")
         vis = self.visible_rows()
         t.append(f"（{len(vis)}/{len(self.rows)}）" if self.filter_text else f"（{len(self.rows)}）")
+        if self.pages() > 1:
+            t.append(f"  第 {self.page + 1}/{self.pages()} 頁", "bold")
         if self.filter_text:
             t.append(f"  篩選：{self.filter_text}", "bold yellow")
         if self.selected:
@@ -193,12 +197,32 @@ class TicketPanel(Vertical):
         terms = [t.lower() for t in self.filter_text.split()]
         return [r for r in self.rows if match(r, terms)] if terms else list(self.rows)
 
+    @property
+    def page_size(self) -> int:
+        return max(1, int(self.opts.get("page_size", 20)))
+
+    def pages(self) -> int:
+        return max(1, -(-len(self.visible_rows()) // self.page_size))
+
+    def page_rows(self) -> list[dict]:
+        self.page = min(self.page, self.pages() - 1)
+        s = self.page * self.page_size
+        return self.visible_rows()[s:s + self.page_size]
+
+    def turn_page(self, delta: int) -> None:
+        new = min(max(self.page + delta, 0), self.pages() - 1)
+        if new != self.page:
+            self.page = new
+            self._rebuild()
+            self.query_one(DataTable).move_cursor(row=0)
+            self._title()
+
     def _rebuild(self) -> None:
         t = self.query_one(DataTable)
         keep = t.cursor_row
         t.clear()
         busy_keys = set(self.waiting.values())
-        for r in self.visible_rows():
+        for r in self.page_rows():
             k = self.row_key(r)
             sel = k in self.selected
             if sel:
@@ -237,7 +261,7 @@ class TicketPanel(Vertical):
         self._title()
 
     def toggle_all(self) -> None:
-        keys = {self.row_key(r) for r in self.visible_rows()}
+        keys = {self.row_key(r) for r in self.page_rows()}
         self.selected = self.selected - keys if keys and self.selected >= keys else self.selected | keys
         self._rebuild()
         self._title()
@@ -250,6 +274,7 @@ class TicketPanel(Vertical):
 
     def set_filter(self, text: str) -> None:
         self.filter_text = text.strip()
+        self.page = 0
         if self.opts["remember_filter"]:
             self.state.set(FILTER_KEY, self.filter_text or None)
         inp = self.query_one("#tp-filter", Input)
@@ -279,6 +304,9 @@ class TicketPanel(Vertical):
         elif event.key == "asterisk" or event.character == "*":
             event.stop()
             self.toggle_all()
+        elif event.key in ("left_square_bracket", "right_square_bracket") or event.character in ("[", "]"):
+            event.stop()
+            self.turn_page(-1 if (event.key == "left_square_bracket" or event.character == "[") else 1)
         elif event.key == "slash":
             event.stop()
             inp.add_class("-show")

@@ -15,7 +15,7 @@ window:
   enabled: true            # false = 直接在目前的命令列視窗執行
   width_pct: 33
   height_pct: 33
-  font_size: 16            # 字體大小（pt）
+  font_size: 16            # 字體大小（pt）。開著時 Windows Terminal 也可 Ctrl+= / Ctrl+- 即時縮放
   font_face: Cascadia Mono # 中文會自動改用系統字型顯示
 
 # ---------- 彈出視窗（表單、確認框、詳情） ----------
@@ -44,6 +44,11 @@ ticket_panel:
   remember_filter: true    # 記住上次的篩選條件
   cache_ttl_sec: 60        # 清單快取秒數：這段時間內自動更新不再打 OA（按 r 一定重抓；0 = 不快取）
   show_cache_on_start: true  # 啟動時先顯示上次的清單，背景再更新
+  page_size: 20            # 一頁最多幾筆，[ ] 換頁
+
+# ---------- 執行歷史 ----------
+history:
+  page_size: 50            # 一頁最多幾筆，[ ] 換頁
 
 # ---------- 定時批次 ----------
 schedule:

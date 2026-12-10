@@ -202,6 +202,20 @@ class TuiflowApp(App):
         self.notify(f"已重新載入設定{'（' + reason + '）' if reason else ''}", timeout=3)
         return True
 
+    def _update_terminal_font(self) -> None:
+        """字體改了：立即寫入 Windows Terminal 的 tuiflow 設定檔，下次開啟就是新字體。"""
+        import os
+
+        if os.name != "nt":
+            return
+        from tuiflow.launcher import write_fragment
+        w = self.config.settings["window"]
+        try:
+            write_fragment(self.config.root_dir.parent, w["font_face"], w["font_size"])
+            self.notify("字體已寫入 Windows Terminal 設定，下次開啟生效；現在可用 Ctrl+= / Ctrl+- 縮放", timeout=6)
+        except OSError as e:
+            self.notify(f"寫入 Windows Terminal 設定失敗：{e}", severity="warning")
+
     def save_settings(self, changes: dict, job_changes: dict | None = None, *,
                       global_keys: dict | None = None, shortcuts: list | None = None,
                       action_keys: dict | None = None) -> bool:
@@ -217,6 +231,8 @@ class TuiflowApp(App):
         if action_keys:
             backups[d / "menu.yaml"] = update_action_keys(d / "menu.yaml", action_keys)
         if self.reload_config("設定頁儲存"):
+            if {"window.font_size", "window.font_face"} & set(changes):
+                self._update_terminal_font()
             return True
         for p, text in backups.items():
             p.write_text(text, encoding="utf-8")

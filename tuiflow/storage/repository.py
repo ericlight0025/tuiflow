@@ -179,7 +179,8 @@ class Repository:
             (menu_key, str(TaskState.PENDING), str(TaskState.RUNNING))).fetchone()
         return r is not None
 
-    def list_history(self, limit: int = 100, only_failed: bool = False, name: str | None = None) -> list[Task | Batch]:
+    def list_history(self, limit: int = 100, only_failed: bool = False, name: str | None = None,
+                     offset: int = 0) -> list[Task | Batch]:
         """最新在上：單一任務與批次（批次為一列）混在一起。"""
         failed = (str(TaskState.FAILED), str(TaskState.CANCELLED))
         tq = "SELECT * FROM tasks WHERE batch_id IS NULL"
@@ -199,11 +200,12 @@ class Repository:
         tq += " ORDER BY created_at DESC LIMIT ?"
         bq += " ORDER BY created_at DESC LIMIT ?"
         c = self._conn()
-        tasks = [self._task(r) for r in c.execute(tq, (*targs, limit)).fetchall()]
-        batches = [self._batch(r) for r in c.execute(bq, (*bargs, limit)).fetchall()]
+        n = offset + limit  # 兩張表合併排序，各取前 offset+limit 筆就夠
+        tasks = [self._task(r) for r in c.execute(tq, (*targs, n)).fetchall()]
+        batches = [self._batch(r) for r in c.execute(bq, (*bargs, n)).fetchall()]
         rows: list[Task | Batch] = [*tasks, *batches]
         rows.sort(key=lambda x: x.created_at, reverse=True)
-        return rows[:limit]
+        return rows[offset:offset + limit]
 
     # ---------- 重啟復原 ----------
 
