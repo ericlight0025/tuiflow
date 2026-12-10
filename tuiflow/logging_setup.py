@@ -91,7 +91,15 @@ class ContextFilter(logging.Filter):
 
 
 class RedactingFormatter(logging.Formatter):
-    """整行（含例外的 traceback）格式化後再遮蔽。"""
+    """整行（含例外的 traceback）格式化後再遮蔽。
+
+    訊息裡的換行改成 \\n：工單標題之類的外部資料不能偽造出另一行 log（log injection）。
+    traceback 本來就是多行，照舊。
+    """
+
+    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802
+        record.message = record.message.replace("\r", "\\r").replace("\n", "\\n")
+        return super().formatMessage(record)
 
     def format(self, record: logging.LogRecord) -> str:
         return redact(super().format(record))

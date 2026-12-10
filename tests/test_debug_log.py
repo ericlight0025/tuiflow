@@ -196,3 +196,27 @@ def test_cli_banner_and_log_command(config, capsys, monkeypatch):
     out = capsys.readouterr().out
     assert f"log 檔：{path}" in out and "最後一行" in out
     assert "tuiflow 0.1.0 run 啟動" in read(path)
+
+
+def test_newlines_cannot_forge_lines(tmp_path):
+    f = tmp_path / "i.log"
+    logging_setup.configure(settings(f))
+    title = "請款單\n2026-12-10 00:00:00.000 ERROR [MainThread] tuiflow.fake:1 - 偽造的一行"
+    logging.getLogger("tuiflow.test").info("工單標題 %s", title)
+    lines = read(f).splitlines()
+    assert len(lines) == 1 and "請款單\\n2026-12-10" in lines[0]
+    try:
+        raise ValueError("x")
+    except ValueError:
+        logging.getLogger("tuiflow.test").exception("traceback 照舊多行")
+    assert "Traceback (most recent call last):" in read(f).splitlines()[2]
+
+
+def test_log_file_must_be_log_or_txt():
+    from tuiflow.settings_schema import SCHEMA, coerce
+
+    s = next(x for x in SCHEMA if x.path == "log.file")
+    assert coerce(s, "data/logs/debug.txt") == "data/logs/debug.txt"
+    for bad in ("config/settings.yaml", "data/tuiflow.db", "data/logs"):
+        with pytest.raises(ValueError, match="副檔名"):
+            coerce(s, bad)
