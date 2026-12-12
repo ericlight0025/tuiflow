@@ -49,7 +49,7 @@ class WindowsSSO(NoAuth):
             except ImportError as e:
                 raise ConfigError("需要 pip install httpx-ntlm", file=f"auth.{self.name}") from e
             user = self.conf.get("username") or os.environ.get("USERNAME", "")
-            return {**client_kwargs, "auth": HttpNtlmAuth(user, secret(self.conf.get("password_secret", "")))}
+            return {**client_kwargs, "auth": HttpNtlmAuth(user, required_secret(self.conf.get("password_secret", ""), self.name, "password_secret"))}
         raise ConfigError(f"未知的 method: {method}", file=f"auth.{self.name}")
 
 
@@ -67,7 +67,7 @@ class TokenEnv(NoAuth):
     """API token 從環境變數或 keyring 讀，放進 header。"""
 
     def apply_http(self, client_kwargs: dict) -> dict:
-        token = secret(self.conf.get("token_secret", ""))
+        token = required_secret(self.conf.get("token_secret", ""), self.name, "token_secret")
         header = self.conf.get("header", "Authorization")
         prefix = self.conf.get("prefix", "Bearer ")
         headers = {**client_kwargs.get("headers", {}), header: prefix + token}
@@ -89,6 +89,19 @@ def secret(name: str) -> str:
             return ""
         value = keyring.get_password("tuiflow", name) or ""
     register_secret(value)
+    return value
+
+
+def required_secret(name: str, auth_name: str, key: str) -> str:
+    """必填秘密：讀不到就丟 ConfigError，避免送出空的 Bearer token 或空密碼（可能被伺服器記為登入失敗而鎖帳號）。"""
+    if not name:
+        raise ConfigError(f"auth.{auth_name} 需要設定 {key}", path=f"auth.{auth_name}.{key}")
+    value = secret(name)
+    if not value:
+        raise ConfigError(
+            f"讀不到秘密 {name}：請設定同名環境變數，或用 keyring 存在服務名 tuiflow 底下",
+            path=f"auth.{auth_name}.{key}",
+        )
     return value
 
 
