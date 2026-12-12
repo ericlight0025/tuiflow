@@ -170,10 +170,17 @@ def _read_yaml(path: Path) -> dict:
     return data
 
 
+# 只允許從這些套件載入服務類別：import 模組時會執行它的頂層程式，
+# 被改過的 YAML 不應能載入任意模組（例如 os、subprocess 或其他套件）。
+ALLOWED_SERVICE_PACKAGES = ("services", "tuiflow")
+
+
 def import_class(class_path: str) -> type:
     if ":" not in class_path:
         raise ValueError("格式要是 module:Class")
     mod_name, cls_name = class_path.split(":", 1)
+    if mod_name.split(".", 1)[0] not in ALLOWED_SERVICE_PACKAGES:
+        raise ValueError(f"只允許 {' / '.join(p + '.*' for p in ALLOWED_SERVICE_PACKAGES)} 底下的模組")
     mod = importlib.import_module(mod_name)
     return getattr(mod, cls_name)
 
