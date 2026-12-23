@@ -40,7 +40,8 @@ class BatchRunner:
         self.engine.bus.publish(BATCH_UPDATED, {"batch": batch})
         return first
 
-    def on_step_finished(self, task: Task, result: Result) -> None:
+    def on_step_finished(self, task: Task, result: Result, cancelled: bool = False) -> None:
+        """cancelled：使用者在這一步執行中按了取消。這一步可能還是成功（已經寫入），但後面的不可以再跑。"""
         eng = self.engine
         batch = eng.repo.get_batch(task.batch_id)
         if batch is None or batch.state.is_terminal:
@@ -53,6 +54,9 @@ class BatchRunner:
             if idx + 1 >= total:
                 batch.state, batch.finished_at, batch.current_step = TaskState.DONE, now(), idx
                 batch.reason = None
+            elif cancelled:
+                batch.state, batch.finished_at, batch.current_step = TaskState.CANCELLED, now(), idx
+                batch.reason = f"第 {idx + 1} 步已完成；使用者按了取消，後面的步驟沒有執行"
             else:
                 batch.current_step = idx + 1
                 try:
