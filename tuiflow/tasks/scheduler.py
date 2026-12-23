@@ -167,5 +167,8 @@ class Scheduler:
         except TuiflowError as e:
             log.error("排程「%s」失敗：%s", job["name"], e)
             return f"失敗：{e}"
+        except Exception as e:  # 一個排程設錯不可以擋住後面的，也要讓排程畫面看得到原因
+            log.exception("排程「%s」失敗", job["name"])
+            return f"失敗：參數代換失敗，找不到 {e.args[0]}" if isinstance(e, KeyError) else f"失敗：{type(e).__name__}: {e}"
         log.info("排程「%s」觸發 → %s", job["name"], job["run"])
         return "已排入"

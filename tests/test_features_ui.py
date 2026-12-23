@@ -1,4 +1,5 @@
 """設定頁、排程畫面、熱重載、篩選、快取、試跑、動作前重抓比對（TUI 操作）。"""
+import os
 import time
 from pathlib import Path
 
@@ -40,6 +41,36 @@ def app(config, repo):
 
 def panel(app) -> TicketPanel:
     return app.screen_stack[1].query_one(TicketPanel)
+
+
+async def test_failed_save_keeps_app_running_and_files_unchanged(app, cfg_dir, monkeypatch):
+    """磁碟滿時存設定、切換主題：說明原因，程式繼續跑，設定檔不變。"""
+    from tuiflow.storage import settings_writer
+    before = {p.name: p.read_bytes() for p in cfg_dir.iterdir()}
+    real, left = os.replace, [1]
+
+    def full_after_first(source, target):  # settings.yaml 寫得進去，接著的 keys.yaml 寫不進去
+        if left:
+            left.pop()
+            return real(source, target)
+        if str(target).endswith("keys.yaml"):
+            raise OSError(28, "磁碟已滿")
+        return real(source, target)
+
+    async with app.run_test(size=SIZE) as pilot:
+        monkeypatch.setattr(settings_writer.os, "replace", full_after_first)
+        assert app.save_settings({"retry.times": 4}, global_keys={"history": ["h"]}) is False
+        await pilot.pause()
+        assert {p.name: p.read_bytes() for p in cfg_dir.iterdir()} == before  # 先寫進去的 settings.yaml 也還原
+        assert any("設定存檔失敗" in n.message for n in app._notifications)
+
+        def always_full(*_args):
+            raise OSError(28, "磁碟已滿")
+        monkeypatch.setattr(settings_writer.os, "replace", always_full)
+        app.action_cycle_theme()
+        await pilot.pause()
+        assert app.is_running and any("沒有存檔" in n.message for n in app._notifications)
+    assert {p.name: p.read_bytes() for p in cfg_dir.iterdir()} == before
 
 
 async def test_settings_screen_save(app, cfg_dir):
@@ -224,4 +255,5 @@ def test_window_geometry_and_fragment(tmp_path, monkeypatch):
     p, changed = launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)
     assert changed and json.loads(p.read_text(encoding="utf-8"))["profiles"][0]["font"]["size"] == 18
     assert launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)[1] is False
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)  # 電腦有裝 Windows Terminal 時不要真的開視窗
     assert launcher.launch(tmp_path, {}) in ("不是 Windows", "找不到 Windows Terminal（wt.exe）")

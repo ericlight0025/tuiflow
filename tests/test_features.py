@@ -150,6 +150,19 @@ def test_scheduler_fires_noop_once(engine, config):
     assert sch.tick(now + timedelta(minutes=31)) == ["心跳"]
 
 
+def test_broken_schedule_is_recorded_and_does_not_block_the_next(engine, config, monkeypatch):
+    """選單項目的 params 有 {xxx} 但排程沒給值：記成失敗，後面的排程照跑，也不會每個 tick 重來。"""
+    monkeypatch.setattr(config.find_item("3.7"), "params", {"x": "{no_such_value}"})
+    job = {"at": None, "every_min": 30, "days": [], "enabled": True, "params": {}}
+    config.settings["schedule"]["enabled"] = True
+    config.settings["schedule"]["jobs"] = [{**job, "name": "壞的", "run": "3.7"}, {**job, "name": "好的", "run": "3.1"}]
+    engine.scheduler.started = datetime.now() - timedelta(minutes=40)
+    assert engine.scheduler.tick() == ["壞的", "好的"]
+    assert engine.scheduler.tick() == []
+    results = {h["name"]: h["result"] for h in engine.state.get("schedule.log")}
+    assert results == {"壞的": "失敗：參數代換失敗，找不到 no_such_value", "好的": "已排入"}
+
+
 def test_missed_schedule_skipped_unless_catch_up(engine, config):
     sch = engine.scheduler
     config.settings["schedule"]["enabled"] = True

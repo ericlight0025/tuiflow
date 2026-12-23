@@ -152,8 +152,7 @@ async def test_revert_discards_changes(app, cfg_dir):
         scr = await open_settings(app, pilot)
         scr.query_one(f"#{wid('retry.times')}", Input).value = "7"
         scr.query_one(f"#{wid('theme')}", Select).value = "nord"
-        await pilot.pause()
-        assert app.theme == "nord"  # 預覽
+        await until(pilot, lambda: app.theme == "nord")  # 預覽
         scr.query_one("#revert", Button).press()
         await until(pilot, lambda: isinstance(app.screen, SettingsScreen) and app.screen is not scr
                     and app.screen._ready)

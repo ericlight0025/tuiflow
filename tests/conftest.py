@@ -1,15 +1,29 @@
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
 
 import pytest
+import textual.app
+import textual.pilot
 
 from tuiflow.storage.config_loader import load_config
 from tuiflow.storage.repository import Repository
 from tuiflow.tasks.engine import Engine
 
 ROOT = Path(__file__).resolve().parent.parent
+
+if sys.platform == "win32":
+    # Textual 用 CPU 時間判斷畫面處理完了沒，但 Windows 的 CPU 時間約 16 毫秒才跳一次，常常太早說「好了」，
+    # 畫面測試就會偶爾失敗。改成連續幾次都閒置才算處理完。
+    _wait_for_idle = textual.pilot.wait_for_idle
+
+    async def _wait_until_really_idle(*args):
+        for _ in range(4):
+            await _wait_for_idle(*args)
+
+    textual.app.wait_for_idle = textual.pilot.wait_for_idle = _wait_until_really_idle
 
 
 @pytest.fixture
