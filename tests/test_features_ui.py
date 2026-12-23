@@ -255,4 +255,5 @@ def test_window_geometry_and_fragment(tmp_path, monkeypatch):
     p, changed = launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)
     assert changed and json.loads(p.read_text(encoding="utf-8"))["profiles"][0]["font"]["size"] == 18
     assert launcher.write_fragment(tmp_path / "proj", "Cascadia Mono", 18)[1] is False
+    monkeypatch.setattr(launcher.shutil, "which", lambda name: None)  # 電腦有裝 Windows Terminal 時不要真的開視窗
     assert launcher.launch(tmp_path, {}) in ("不是 Windows", "找不到 Windows Terminal（wt.exe）")
