@@ -1,6 +1,9 @@
 """寫回 settings.yaml：用 ruamel.yaml 保留註解與排版。"""
 from __future__ import annotations
 
+import os
+import shutil
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,28 @@ def _yaml() -> YAML:
     y.width = 200
     y.indent(mapping=2, sequence=4, offset=2)
     return y
+
+
+def write_text(path: str | Path, text: str) -> None:
+    """先寫同資料夾的暫存檔再換上：寫到一半失敗（例如磁碟滿）時，原檔不變。"""
+    path = Path(path).resolve()  # 設定檔是符號連結時，換掉的是實際的檔案，連結保留
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists():
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _dump(y: YAML, data: Any, path: Path) -> None:
+    buf = StringIO()
+    y.dump(data, buf)
+    write_text(path, buf.getvalue())
 
 
 def update_settings(path: str | Path, changes: dict[str, Any], job_changes: dict[str, dict] | None = None) -> str:
@@ -45,8 +70,7 @@ def update_settings(path: str | Path, changes: dict[str, Any], job_changes: dict
                         j.pop(k, None)
                     else:
                         j[k] = v
-    with path.open("w", encoding="utf-8") as f:
-        y.dump(data, f)
+    _dump(y, data, path)
     return old
 
 
@@ -81,8 +105,7 @@ def update_keys(path: str | Path, global_keys: dict[str, list[str]] | None = Non
         from ruamel.yaml.comments import CommentedSeq
         seq = CommentedSeq([_flow({k: v for k, v in sc.items() if v not in (None, "")}) for sc in shortcuts])
         data["shortcuts"] = seq
-    with path.open("w", encoding="utf-8") as f:
-        y.dump(data, f)
+    _dump(y, data, path)
     return old
 
 
@@ -95,6 +118,5 @@ def update_action_keys(path: str | Path, keys: dict[int, str]) -> str:
     acts = (data.get("home_panel") or {}).get("actions") or []
     for i, k in keys.items():
         acts[i]["key"] = k
-    with path.open("w", encoding="utf-8") as f:
-        y.dump(data, f)
+    _dump(y, data, path)
     return old

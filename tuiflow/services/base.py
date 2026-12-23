@@ -50,8 +50,9 @@ class Service:
 
     # 寫入類服務（services.yaml 設 write: true）可實作：
     #   def check_outcome(self, task, ctx) -> "written" | "not_written" | None
-    # 送出後遇到逾時等可重試錯誤時，Worker 會呼叫它「唯讀」查明結果：
-    #   written → 當成功；not_written → 才允許重送；None（不確定）→ 失敗「送出結果待確認」。
+    # run() 丟例外（逾時、HTTP 5xx、回覆解析失敗…）或回傳可重試的 Failure 時，Worker 會呼叫它「唯讀」查明結果，
+    # 使用者按了取消也會查：written → 當成功；not_written → 才允許重送；None（不確定）→ 失敗「送出結果待確認」。
+    # 能確定沒送出的不查：AuthExpired、ConfigError、HTTP 3xx／4xx、不可重試的 Failure。
     # services.yaml 設 idempotent: true（服務端支援 ctx.idempotency_key）時，不確定也可重送。
 
     @staticmethod

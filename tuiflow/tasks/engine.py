@@ -67,7 +67,9 @@ class Engine:
 
     def recover(self) -> RecoveryReport:
         """啟動時呼叫一次（在 start 前後皆可）。呼叫前要先取得 InstanceLock。"""
-        report = self.repo.recover_on_startup()
+        services = self.config.services
+        report = self.repo.recover_on_startup(
+            lambda t: t.service_id in services and bool(services[t.service_id].config.get("write")))
         for t in report.requeued:
             missing = self._missing_secrets(t)
             if missing:  # 秘密值只在記憶體，重啟後沒了：不能跑，標明要從歷史補填

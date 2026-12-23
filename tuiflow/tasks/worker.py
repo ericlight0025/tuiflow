@@ -6,12 +6,13 @@ import queue
 import threading
 import time
 import traceback
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from tuiflow.errors import AuthExpired
+from tuiflow.errors import AuthExpired, ConfigError
 from tuiflow.logging_setup import summarize, task_context
 from tuiflow.tasks.events import TASK_UPDATED
-from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, clean_result, now
+from tuiflow.tasks.models import Failure, Result, Success, Task, TaskState, Waiting, clean_result, now, unconfirmed_reason
 
 if TYPE_CHECKING:
     from tuiflow.tasks.engine import Engine
@@ -101,7 +102,8 @@ class Worker:
         retry = sdef.config.get("retry") or eng.config.settings.get("retry") or {}
         max_attempts = 1 + int(retry.get("times", 0))
         backoff = float(retry.get("backoff_sec", 1))
-        # 寫入類服務（簽核、送單）：預設只送一次。可重試的失敗先唯讀查明結果，確認沒寫入或有冪等鍵才重送。
+        # 寫入類服務（簽核、送單）：預設只送一次。出錯而且可能已送出時，先唯讀查明結果（按了取消也要查），
+        # 確認沒寫入或有冪等鍵才重送。最後仍查不出來就記「送出結果待確認」，不可以記成已取消。
         is_write = bool(sdef.config.get("write"))
         idempotent = bool(sdef.config.get("idempotent"))
         ctx.log.info("start %s「%s」%s params=%s", task.service_id, task.label, " (dry-run)" if task.dry_run else "",
@@ -110,40 +112,48 @@ class Worker:
                       is_write, idempotent, f"；批次 {task.batch_id[:8]} 第 {(task.step_index or 0) + 1} 步"
                       if task.batch_id else "")
         t0 = time.monotonic()
+        # 寫入類：到目前為止有沒有哪一次可能已送出、但還沒查明。重送時對方說「這次沒送出」，不代表前一次沒送出，
+        # 所以只有成功或查明結果才會清掉。
+        unconfirmed = False
         try:
             while True:
                 task.attempts += 1
                 ctx.attempt = task.attempts
                 ta = time.monotonic()
-                result = self._call(sdef, task, ctx)
+                result, maybe_sent = self._call(sdef, task, ctx)
                 ctx.log.debug("第 %d 次呼叫 %.0f ms → %s", task.attempts, (time.monotonic() - ta) * 1000,
                               self._describe(result))
-                if is_write and isinstance(result, Failure) and result.retryable and not cancel.is_set():
-                    result, may_resend = self._settle_write(sdef, task, ctx, result, idempotent)
-                    if not may_resend:
-                        break
+                if isinstance(result, Success):
+                    unconfirmed = False
+                elif is_write and maybe_sent and not task.dry_run:
+                    outcome = self._check_outcome(sdef, task, ctx, result)
+                    if outcome == "written":
+                        result = Success(data={"confirmed_after_error": result.reason},
+                                         message=f"沒收到正常回覆，但查詢確認已寫入（{result.reason}）")
+                    unconfirmed = outcome not in ("written", "not_written")
                 if (isinstance(result, Failure) and result.retryable and task.attempts < max_attempts
-                        and not cancel.is_set()):
+                        and not cancel.is_set() and (idempotent or not unconfirmed)):
                     wait = backoff * (2 ** (task.attempts - 1))
                     ctx.log.warning("attempt %d failed: %s; retry in %.1fs", task.attempts, result.reason, wait)
                     task.message = f"第 {task.attempts} 次失敗，{wait:g} 秒後重試：{result.reason}"
                     eng.repo.save_task(task)
                     eng.bus.publish(TASK_UPDATED, {"task": task})
                     if cancel.wait(wait):
-                        result = Failure("cancelled")
+                        if not unconfirmed:
+                            result = Failure("cancelled")
                         break
                     continue
                 break
         finally:
             self.current, self.current_cancel = None, None
+        if unconfirmed:
+            result = Failure(unconfirmed_reason(result.reason), False, result.detail)
         if isinstance(result, Failure) and task.attempts > 1 and result.reason != "cancelled":
             result = Failure(f"{result.reason}（已試 {task.attempts} 次）", result.retryable, result.detail)
 
         if isinstance(result, Success):
             state = TaskState.DONE
-        elif isinstance(result, Waiting):
-            state, result = TaskState.FAILED, Failure("waiting not supported")
-        elif cancel.is_set() or result.reason == "cancelled":
+        elif not unconfirmed and (cancel.is_set() or result.reason == "cancelled"):
             state = TaskState.CANCELLED
         else:
             state = TaskState.FAILED
@@ -161,40 +171,48 @@ class Worker:
         return type(result).__name__
 
     @staticmethod
-    def _settle_write(sdef, task: Task, ctx, failure: Failure, idempotent: bool) -> tuple[Result, bool]:
-        """寫入服務送出後出錯（例如逾時）：用服務的 check_outcome 唯讀查明。回傳 (結果, 可否重送)。"""
+    def _check_outcome(sdef, task: Task, ctx, failure: Failure) -> str | None:
+        """寫入服務出錯、可能已送出：用服務的 check_outcome 唯讀查明。"written"／"not_written"／None（查不出來）。"""
         check = getattr(sdef.instance, "check_outcome", None)
         outcome = None
         if check is not None:
             try:
-                outcome = check(task, ctx)
+                # 換一個沒按過取消的 ctx：使用者按了取消也要查到底，不然服務會放棄查詢
+                outcome = check(task, replace(ctx, cancel=threading.Event()))
             except Exception as e:  # 查不到也當作未知
                 ctx.log.warning("check_outcome failed: %s", e)
         ctx.log.warning("write failed (%s); outcome=%s", failure.reason, outcome)
-        if outcome == "written":
-            return Success(data={"confirmed_after_error": failure.reason},
-                           message=f"回覆逾時，但查詢確認已寫入（{failure.reason}）"), False
-        if outcome == "not_written" or idempotent:
-            return failure, True
-        return Failure(f"送出結果待確認：{failure.reason}。請到系統確認，勿直接重跑", False, failure.detail), False
+        return outcome
 
     @staticmethod
-    def _call(sdef, task: Task, ctx) -> Result:
-        """呼叫服務。回傳內容與例外訊息都是外部資料，先清掉終端機控制碼再往下傳（畫面、歷史、下一步）。"""
+    def _call(sdef, task: Task, ctx) -> tuple[Result, bool]:
+        """呼叫服務，回傳 (結果, 是否可能已送出)；後者只有寫入類服務會用到。
+
+        回傳內容與例外訊息都是外部資料，先清掉終端機控制碼再往下傳（畫面、歷史、下一步）。
+        """
+        maybe_sent = False
         try:
             result = sdef.instance.run(task, ctx)
-            if not isinstance(result, (Success, Failure, Waiting)):
-                result = Failure(f"service 回傳了不支援的型別：{type(result).__name__}")
+            if isinstance(result, Waiting):
+                result, maybe_sent = Failure("waiting not supported"), True
+            elif not isinstance(result, (Success, Failure)):
+                result, maybe_sent = Failure(f"service 回傳了不支援的型別：{type(result).__name__}"), True
+            elif isinstance(result, Failure):
+                maybe_sent = result.retryable  # 不可重試的 Failure 是服務自己判斷過的，照它說的
         except AuthExpired as e:
             ctx.log.warning("auth expired: %s", e)
             result = Failure(f"登入已失效，請先在瀏覽器重新登入（{e}）")
         except RETRYABLE_ERRORS as e:  # 網路斷線、逾時：可以重試
             ctx.log.warning("transient error: %s", e)
             result = Failure(f"{type(e).__name__}: {e}", retryable=True, detail=traceback.format_exc(limit=5)[-2000:])
+            maybe_sent = True
         except Exception as e:
             ctx.log.exception("service raised")
             result = Failure(f"{type(e).__name__}: {e}", detail=traceback.format_exc(limit=5)[-2000:])
-        return clean_result(result)
+            # HTTP 3xx／4xx 是對方明確拒絕；5xx、解析回覆失敗等都可能已經寫入
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            maybe_sent = not isinstance(e, ConfigError) and not (isinstance(status, int) and status < 500)
+        return clean_result(result), maybe_sent
 
     def _finish(self, task: Task, state: TaskState, result: Result) -> None:
         eng = self.engine

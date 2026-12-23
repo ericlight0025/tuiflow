@@ -4,10 +4,11 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from tuiflow.tasks.models import Batch, RecoveryReport, Success, Task, TaskState, now
+from tuiflow.tasks.models import Batch, RecoveryReport, Success, Task, TaskState, now, unconfirmed_reason
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS batches (
@@ -209,19 +210,24 @@ class Repository:
 
     # ---------- 重啟復原 ----------
 
-    def recover_on_startup(self) -> RecoveryReport:
+    def recover_on_startup(self, is_write: Callable[[Task], bool] = lambda task: False) -> RecoveryReport:
+        """is_write：這個任務是不是寫入類服務；是的話可能已送出，要提醒使用者先確認。"""
         c = self._conn()
         report = RecoveryReport()
         ts = _ts(now())
         # 1. RUNNING 的 Task 改 FAILED(interrupted)，不自動重跑以免重複送單
         running = [self._task(r) for r in c.execute("SELECT * FROM tasks WHERE state=?", (str(TaskState.RUNNING),))]
         for t in running:
-            c.execute("UPDATE tasks SET state=?, reason='interrupted', finished_at=? WHERE id=?",
-                      (str(TaskState.FAILED), ts, t.id))
+            unconfirmed = is_write(t) and not t.dry_run
+            report.unconfirmed += unconfirmed
+            reason = unconfirmed_reason("程式在執行中被關掉") if unconfirmed else "interrupted"
+            c.execute("UPDATE tasks SET state=?, reason=?, finished_at=? WHERE id=?",
+                      (str(TaskState.FAILED), reason, ts, t.id))
             # 2. 所屬 Batch 也改 FAILED
             if t.batch_id:
                 c.execute("UPDATE batches SET state=?, reason=?, finished_at=? WHERE id=? AND state IN (?,?)",
-                          (str(TaskState.FAILED), f"interrupted at step {(t.step_index or 0) + 1}", ts, t.batch_id,
+                          (str(TaskState.FAILED), f"interrupted at step {(t.step_index or 0) + 1}"
+                           + (f"：{reason}" if unconfirmed else ""), ts, t.batch_id,
                            str(TaskState.PENDING), str(TaskState.RUNNING)))
         report.interrupted = len(running)
         # 進行中的批次卻沒有待跑/執行中的步驟（在兩步之間被關掉）

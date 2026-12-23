@@ -56,6 +56,11 @@ def clean_result(result: Result) -> Result:
     return result
 
 
+def unconfirmed_reason(why: str) -> str:
+    """寫入類服務可能已送出、但查不出結果時的失敗原因；提醒使用者先查再跑，避免重複送單。"""
+    return f"送出結果待確認：{why}。請到系統確認，勿直接重跑"
+
+
 # ---------- Task / Batch ----------
 
 def new_id() -> str:
@@ -121,6 +126,7 @@ class Batch:
 @dataclass
 class RecoveryReport:
     interrupted: int = 0  # 被中斷而改成 FAILED 的任務數
+    unconfirmed: int = 0  # 其中寫入類、可能已送出的任務數
     requeued: list[Task] = field(default_factory=list)
     need_input: int = 0  # 重啟後缺秘密欄位、要從歷史補填的任務數
 
@@ -129,6 +135,8 @@ class RecoveryReport:
         if not self.interrupted and not self.requeued:
             return ""
         msg = f"上次中斷 {self.interrupted} 筆，已重新排入 {len(self.requeued) - self.need_input} 筆"
+        if self.unconfirmed:
+            msg += f"；{self.unconfirmed} 筆送出結果待確認，請看歷史"
         if self.need_input:
             msg += f"；{self.need_input} 筆需在歷史補填密碼類欄位"
         return msg

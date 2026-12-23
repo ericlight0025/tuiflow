@@ -252,12 +252,18 @@ class TuiflowApp(App):
 
         d = Path(self.config.settings["_config_dir"])
         backups: dict[Path, str] = {}
-        if changes or job_changes:
-            backups[d / "settings.yaml"] = update_settings(d / "settings.yaml", changes, job_changes)
-        if global_keys is not None or shortcuts is not None:
-            backups[d / "keys.yaml"] = update_keys(d / "keys.yaml", global_keys, shortcuts)
-        if action_keys:
-            backups[d / "menu.yaml"] = update_action_keys(d / "menu.yaml", action_keys)
+        try:
+            if changes or job_changes:
+                backups[d / "settings.yaml"] = update_settings(d / "settings.yaml", changes, job_changes)
+            if global_keys is not None or shortcuts is not None:
+                backups[d / "keys.yaml"] = update_keys(d / "keys.yaml", global_keys, shortcuts)
+            if action_keys:
+                backups[d / "menu.yaml"] = update_action_keys(d / "menu.yaml", action_keys)
+        except OSError as e:  # 磁碟滿、檔案被鎖：說明原因，不要讓整個程式結束
+            log.error("設定存檔失敗：%s", e)
+            self.notify(f"設定存檔失敗：{e}", severity="error", timeout=12)
+            self._restore_config(backups)
+            return False
         log.info("設定頁儲存：%s", ", ".join(
             [f"{k}={v}" for k, v in changes.items()] + [f"排程「{n}」{p}" for n, p in (job_changes or {}).items()]
             + (["全域鍵"] if global_keys is not None else []) + (["直達鍵"] if shortcuts is not None else [])
@@ -266,10 +272,18 @@ class TuiflowApp(App):
             if {"window.font_size", "window.font_face"} & set(changes):
                 self._update_terminal_font()
             return True
-        for p, text in backups.items():
-            p.write_text(text, encoding="utf-8")
-        self._mtimes = self._config_mtimes()
+        self._restore_config(backups)
         return False
+
+    def _restore_config(self, backups: dict[Path, str]) -> None:
+        from tuiflow.storage.settings_writer import write_text
+
+        for p, text in backups.items():
+            try:
+                write_text(p, text)
+            except OSError as e:
+                log.error("還原 %s 失敗：%s", p.name, e)
+        self._mtimes = self._config_mtimes()
 
     def action_reload(self) -> None:
         self.reload_config("手動")
@@ -282,7 +296,11 @@ class TuiflowApp(App):
         self.theme = nxt
         self.config.settings["theme"] = nxt
         log.debug("輪換主題：%s", nxt)
-        update_settings(Path(self.config.settings["_config_dir"]) / "settings.yaml", {"theme": nxt})
+        try:
+            update_settings(Path(self.config.settings["_config_dir"]) / "settings.yaml", {"theme": nxt})
+        except OSError as e:
+            log.error("主題存檔失敗：%s", e)
+            self.notify(f"主題已切換，但沒有存檔：{e}", severity="warning")
         self._mtimes = self._config_mtimes()  # 自己寫的，不觸發熱重載
         self.notify(f"主題：{nxt}", timeout=2)
 
