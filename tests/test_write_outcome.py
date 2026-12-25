@@ -7,6 +7,7 @@ import pytest
 from services.mock import oa
 from tests.conftest import wait_until
 from tuiflow.errors import AuthExpired, ConfigError
+from tuiflow.storage.config_loader import MenuItem
 from tuiflow.storage.repository import Repository
 from tuiflow.tasks.engine import Engine
 from tuiflow.tasks.models import Failure, Success, Task, TaskState
@@ -172,3 +173,29 @@ def test_program_killed_while_sending_is_pending_confirmation(config, tmp_path):
     assert "送出結果待確認" in repo.get_task(sending.id).reason and repo.get_task(sending.id).state == TaskState.FAILED
     assert repo.get_task(trial.id).reason == repo.get_task(reading.id).reason == "interrupted"
     assert report.interrupted == 3 and "1 筆送出結果待確認" in report.message
+
+
+@pytest.mark.parametrize("after", [TimeoutError("等待回覆逾時"), None], ids=["查明已寫入", "正常回覆"])
+def test_cancelled_batch_stops_even_if_the_running_step_was_written(engine, monkeypatch, after):
+    """批次跑到寫入步驟時按取消：這一步已經寫入，照實記成功；但後面的步驟不可以再跑。"""
+    running, resume = threading.Event(), threading.Event()
+
+    def run(self, task, ctx):
+        running.set()
+        resume.wait(5)
+        if after is not None:
+            raise after
+        return Success()
+
+    monkeypatch.setattr(oa.MockOAApprove, "run", run)
+    monkeypatch.setattr(oa.MockOAApprove, "check_outcome", lambda self, task, ctx: "written")
+    item = MenuItem(key="7", label="取消測試", type="batch", path="t.cancel",
+                    steps=[{"service": "oa_approve", "params": {}}, {"service": "quick_job", "params": {}}])
+    batch = engine.submit(item, {})
+    assert running.wait(5)
+    assert engine.cancel()
+    resume.set()
+    wait_until(lambda: engine.repo.get_batch(batch.id).state.is_terminal)
+    batch, steps = engine.repo.get_batch(batch.id), engine.batch_steps(batch.id)
+    assert batch.state == TaskState.CANCELLED and "第 1 步已完成" in batch.reason
+    assert [s.state for s in steps] == [TaskState.DONE]

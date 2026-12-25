@@ -160,7 +160,8 @@ class Worker:
         ctx.log.log(logging.WARNING if state == TaskState.FAILED else logging.INFO, "end %s -> %s %s（%.0f ms，%d 次）",
                     task.service_id, state.value, result.reason if isinstance(result, Failure) else result.message,
                     (time.monotonic() - t0) * 1000, task.attempts)
-        self._finish(task, state, result)
+        # 關閉程式時也會設 cancel，但那不是使用者取消批次：剩下的步驟留到下次啟動再跑
+        self._finish(task, state, result, cancelled=cancel.is_set() and not self._stopping.is_set())
 
     @staticmethod
     def _describe(result: Result) -> str:
@@ -214,7 +215,7 @@ class Worker:
             maybe_sent = not isinstance(e, ConfigError) and not (isinstance(status, int) and status < 500)
         return clean_result(result), maybe_sent
 
-    def _finish(self, task: Task, state: TaskState, result: Result) -> None:
+    def _finish(self, task: Task, state: TaskState, result: Result, cancelled: bool = False) -> None:
         eng = self.engine
         task.state, task.finished_at = state, now()
         if isinstance(result, Success):
@@ -225,5 +226,5 @@ class Worker:
         eng.repo.save_task(task)
         eng.bus.publish(TASK_UPDATED, {"task": task, "result": result})
         if task.batch_id:
-            eng.batch_runner.on_step_finished(task, result)
+            eng.batch_runner.on_step_finished(task, result, cancelled)
         eng.task_finished(task)
