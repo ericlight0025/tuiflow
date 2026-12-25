@@ -50,8 +50,9 @@ async def test_menu_navigation_and_form(app):
         inp.value = "AB12345678"
         await pilot.press("ctrl+s")
         assert isinstance(app.screen, MenuScreen)
-        await until(pilot, lambda: any(r.state == TaskState.DONE for r in all_rows(app.engine)))
-        assert app.last_result and app.last_result[1]
+        await until(pilot, lambda: any(r.state == TaskState.DONE for r in all_rows(app.engine))
+                    and app.last_result)  # 先寫入資料庫，畫面晚一點才收到
+        assert app.last_result[1]
         await pilot.press("escape")
         assert app.screen.crumbs == ["我的工作台"]
 
@@ -64,7 +65,7 @@ async def test_batch_with_shortcut_and_confirm(app):
         assert isinstance(app.screen, ConfirmScreen)
         await pilot.press("y")
         await until(pilot, lambda: any(r.state == TaskState.DONE and r.label == "每日例行"
-                                       for r in all_rows(app.engine)))
+                                       for r in all_rows(app.engine)) and app.last_result)
         assert "全部 3 步完成" in app.last_result[0]
 
 
@@ -100,7 +101,7 @@ async def test_cancel_key(app):
         await pilot.press("3", "2")
         await until(pilot, lambda: app.engine.current is not None)
         await pilot.press("c")
-        await until(pilot, lambda: all_rows(app.engine)[0].state == TaskState.CANCELLED)
+        await until(pilot, lambda: all_rows(app.engine)[0].state == TaskState.CANCELLED and app.last_result)
         assert not app.last_result[1]
 
 

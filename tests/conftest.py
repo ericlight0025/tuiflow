@@ -1,8 +1,10 @@
+import random
 import shutil
 import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import textual.app
@@ -46,8 +48,11 @@ def cfg_dir(tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def reset_mock_oa():
+def reset_mock_oa(monkeypatch):
     from services.mock import oa
+    # 假工單的狀態平常由當天日期決定，有些日子剛好沒有「退回」的工單，測試就會失敗。
+    # 測試時固定種子：每天都是同一組狀態（待簽核、處理中、退回都有）。
+    monkeypatch.setattr(oa, "random", SimpleNamespace(Random=lambda _seed: random.Random(0)))
     oa.reset()
     yield
     oa.reset()
